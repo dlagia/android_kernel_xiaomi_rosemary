@@ -3877,8 +3877,8 @@ static int ufshcd_read_string_desc(struct ufs_hba *hba, int desc_index,
 				   u8 *buf, u32 size, bool ascii)
 {
 	struct uc_string_id *uc_str;
-	u8 *str;
-	int ret,err=0;
+	u8 *str = NULL;
+	int ret = 0, err = 0;
 
 	if (!buf)
 		return -EINVAL;
@@ -3938,8 +3938,8 @@ static int ufshcd_read_string_desc(struct ufs_hba *hba, int desc_index,
 	}
 out:
 	if (str) {
-		memset(buf,0,sizeof(buf));
-		memcpy(buf, str, ret);
+		memset(buf, 0, size);
+		memcpy(buf, str, min_t(u32, ret, size));
 		kfree(str);
 	}
 	kfree(uc_str);
