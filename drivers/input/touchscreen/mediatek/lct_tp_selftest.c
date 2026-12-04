@@ -77,7 +77,7 @@ static ssize_t tp_selftest_proc_write(struct file *file, const char __user *buf,
 {
 	char tmp_data[64] = {0};
 
-	if(copy_from_user(tmp_data, buf, size)) {
+	if(copy_from_user(tmp_data, buf, min(size, sizeof(tmp_data) - 1))) {
 		TP_LOGE("copy_from_user() fail.\n");
 		return -EFAULT;
 	}

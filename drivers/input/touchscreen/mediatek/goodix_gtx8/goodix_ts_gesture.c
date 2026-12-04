@@ -449,7 +449,7 @@ static int __init goodix_gsx_gesture_init(void)
 	ts_info("gesture module init");
 	gsx_gesture = kzalloc(sizeof(struct gesture_module), GFP_KERNEL);
 	if (!gsx_gesture)
-		result = -ENOMEM;
+		return -ENOMEM;
 	gsx_gesture->module.funcs = &gsx_gesture_funcs;
 	gsx_gesture->module.priority = EXTMOD_PRIO_GESTURE;
 	gsx_gesture->module.name = "Goodix_gsx_gesture";

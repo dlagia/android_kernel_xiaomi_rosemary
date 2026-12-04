@@ -165,11 +165,11 @@ static ssize_t lct_proc_tp_gesture_write(struct file *file, const char __user *b
 	page = kzalloc(128, GFP_KERNEL);
 	if (IS_ERR_OR_NULL(page))
 		return -ENOMEM;
-	cnt = simple_write_to_buffer(page, 128, ppos, buf, size);
-	if (cnt <= 0)
-		return -EINVAL;
-	if (sscanf(page, "%u", &input) != 1)
-		return -EINVAL;
+	cnt = simple_write_to_buffer(page, 127, ppos, buf, size);
+	if (cnt <= 0 || sscanf(page, "%u", &input) != 1) {
+		cnt = -EINVAL;
+		goto exit;
+	}
 
 	if (input > 0) {
 		if (lct_tp_p->enable_tp_gesture_flag)

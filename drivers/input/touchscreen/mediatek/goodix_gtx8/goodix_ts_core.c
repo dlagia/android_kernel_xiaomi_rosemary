@@ -1147,7 +1147,7 @@ static ssize_t gtp_gesture_write(struct file *file, const char __user *buf,
 	char temp_buf[5] = {0};
 	long temp_val;
 
-	if (copy_from_user(temp_buf, buf, count)) {
+	if (copy_from_user(temp_buf, buf, min(count, sizeof(temp_buf) - 1))) {
 		ts_err("read proc input error");
 		return count;
 	}
@@ -1727,7 +1727,7 @@ err_exit:
  */
 int goodix_ts_power_off(struct goodix_ts_core *core_data)
 {
-	int r;
+	int r = 0;
 
 	ts_info("Device power off");
 	if (!core_data->power_on)

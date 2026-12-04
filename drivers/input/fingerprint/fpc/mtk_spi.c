@@ -525,7 +525,7 @@ static int mtk6765_probe(struct spi_device *spidev)
 {
 	struct device *dev = &spidev->dev;
 	struct device_node *node_eint;
-	struct fpc_data *fpc;
+	struct fpc_data *fpc = NULL;
 	int irqf = 0;
 	int irq_num = 0;
 	int rc = 0;
@@ -676,7 +676,8 @@ static int mtk6765_probe(struct spi_device *spidev)
 
 	dev_info(dev, "%s: ok\n", __func__);
 exit:
-	set_clks(fpc,false );
+	if (fpc)
+		set_clks(fpc, false);
 	return rc;
 }
 
