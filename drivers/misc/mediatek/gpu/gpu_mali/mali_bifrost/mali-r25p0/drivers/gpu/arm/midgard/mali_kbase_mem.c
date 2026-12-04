@@ -4362,29 +4362,29 @@ int kbase_jd_user_buf_pin_pages(struct kbase_context *kctx,
 			alloc->imported.user_buf.nr_pages,
 #if KERNEL_VERSION(4, 4, 168) <= LINUX_VERSION_CODE && \
 KERNEL_VERSION(4, 5, 0) > LINUX_VERSION_CODE
-			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
+			(reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)) ? FOLL_WRITE : 0,
 			pages, NULL);
 #else
-			reg->flags & KBASE_REG_GPU_WR,
+			(reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)),
 			0, pages, NULL);
 #endif
 #elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 9, 0)
 	pinned_pages = get_user_pages_remote(NULL, mm,
 			address,
 			alloc->imported.user_buf.nr_pages,
-			reg->flags & KBASE_REG_GPU_WR,
+			(reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)),
 			0, pages, NULL);
 #elif LINUX_VERSION_CODE < KERNEL_VERSION(4, 10, 0)
 	pinned_pages = get_user_pages_remote(NULL, mm,
 			address,
 			alloc->imported.user_buf.nr_pages,
-			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
+			(reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)) ? FOLL_WRITE : 0,
 			pages, NULL);
 #else
 	pinned_pages = get_user_pages_remote(NULL, mm,
 			address,
 			alloc->imported.user_buf.nr_pages,
-			reg->flags & KBASE_REG_GPU_WR ? FOLL_WRITE : 0,
+			(reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)) ? FOLL_WRITE : 0,
 			pages, NULL, NULL);
 #endif
 
