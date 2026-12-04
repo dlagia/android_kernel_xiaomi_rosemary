@@ -288,6 +288,7 @@ static void lcm_dsi_dispparam_xy_writepoint(enum panel_type panel_type)
 		//switch B0 write 11 A1
 		write_tab.dtype = 0xB0;
 		write_tab.dlen = 1;
+		vfree(write_tab.payload);
 		write_tab.payload = vmalloc(2 * sizeof(unsigned char));
 		write_tab.payload[0] = 0x11;
 		write_tab.payload[1] = 0xA1;
@@ -297,8 +298,11 @@ static void lcm_dsi_dispparam_xy_writepoint(enum panel_type panel_type)
 		/*read xy writepoint info*/
 		memset(&read_tab, 0, sizeof(struct dsi_cmd_desc));
 		read_tab.dtype = 0xA1;
-		read_tab.payload = kmalloc(2 * sizeof(unsigned char), GFP_KERNEL);
-		memset(read_tab.payload, 0, 2);
+		read_tab.payload = kzalloc(2 * sizeof(unsigned char), GFP_KERNEL);
+		if (!read_tab.payload) {
+			vfree(write_tab.payload);
+			return;
+		}
 		read_tab.dlen = 1;
 
 		do_lcm_vdo_lp_write_without_lock(&write_tab, 1);
@@ -317,6 +321,7 @@ static void lcm_dsi_dispparam_xy_writepoint(enum panel_type panel_type)
 		//switch F0 write 5A A5
 		write_tab.dtype = 0xF0;
 		write_tab.dlen = 1;
+		vfree(write_tab.payload);
 		write_tab.payload = vmalloc(2 * sizeof(unsigned char));
 		write_tab.payload[0] = 0x5A;
 		write_tab.payload[1] = 0xA5;
@@ -326,6 +331,7 @@ static void lcm_dsi_dispparam_xy_writepoint(enum panel_type panel_type)
 		//switch B0 write 11 A1
 		write_tab.dtype = 0xB0;
 		write_tab.dlen = 1;
+		vfree(write_tab.payload);
 		write_tab.payload = vmalloc(2 * sizeof(unsigned char));
 		write_tab.payload[0] = 0x11;
 		write_tab.payload[1] = 0xA1;
@@ -344,7 +350,7 @@ static void lcm_dsi_dispparam_xy_writepoint(enum panel_type panel_type)
 
 int panel_disp_backlight_send_lock(unsigned int level)
 {
-	struct dsi_cmd_desc backlight_set;
+	struct dsi_cmd_desc backlight_set = { 0 };
 	static int Compensation_level=0x00;
 
 	if(level >=0 && level <= 31 && Compensation_level!=0x1D){
@@ -556,9 +562,9 @@ int panel_disp_backlight_send_lock(unsigned int level)
 
 int panel_disp_param_send_lock(enum panel_type panel_type,unsigned int param, send_cmd p_func)
 {
-	struct dsi_cmd_desc dimming_hbm_off;
-	struct dsi_cmd_desc dimming_hbm_on;
-	struct dsi_cmd_desc hbm_on;
+	struct dsi_cmd_desc dimming_hbm_off = { 0 };
+	struct dsi_cmd_desc dimming_hbm_on = { 0 };
+	struct dsi_cmd_desc hbm_on = { 0 };
 	struct dsi_cmd_desc level_key_enable_tb;
 	struct dsi_cmd_desc level_key_disable_tb;
 	struct dsi_cmd_desc crc_enable_tb;

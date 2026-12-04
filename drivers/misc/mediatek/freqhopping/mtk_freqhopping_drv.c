@@ -129,6 +129,9 @@ static ssize_t freqhopping_slt_test_proc_write(struct file *file,
 	if (cmd == NULL)
 		return -ENOMEM;
 
+	if (count == 0 || count > PAGE_SIZE)
+		goto out;
+
 	if (copy_from_user(cmd, buffer, count))
 		goto out;
 

@@ -182,6 +182,11 @@ void bt_dbg_user_trx_cb(char *buf, int len)
 
 	/* 1. bluedroid use partial read, this callback will enter several times
 	   2. this function read and parse the command_complete event */
+	if (len <= 0 || g_bt_dbg_st.rx_len < 0 ||
+	    len > (int)sizeof(g_bt_dbg_st.rx_buf) - g_bt_dbg_st.rx_len) {
+		g_bt_dbg_st.rx_len = 0;
+		return;
+	}
 	memcpy(&g_bt_dbg_st.rx_buf[g_bt_dbg_st.rx_len], buf, len);
 	g_bt_dbg_st.rx_len += len;
 
