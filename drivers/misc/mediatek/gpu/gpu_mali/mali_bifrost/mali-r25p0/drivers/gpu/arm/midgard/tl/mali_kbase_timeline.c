@@ -36,6 +36,42 @@
 #include <linux/stringify.h>
 #include <linux/timer.h>
 #include <linux/wait.h>
+#include <linux/capability.h>
+#include <linux/moduleparam.h>
+
+/* Backport GPUCORE-37217 (CVE-2023-26083): timeline stream memuat metadata
+ * kernel; proses tanpa hak istimewa hanya boleh mengambilnya bila parameter
+ * ini diaktifkan oleh root. Parameter hanya bisa dinyalakan, tidak dimatikan.
+ */
+static int kbase_unprivileged_global_profiling;
+
+static int kbase_unprivileged_global_profiling_set(const char *val,
+		const struct kernel_param *kp)
+{
+	int new_val;
+	int ret = kstrtoint(val, 0, &new_val);
+
+	if (ret == 0) {
+		if (new_val < 1)
+			return -EINVAL;
+		kbase_unprivileged_global_profiling = 1;
+	}
+	return ret;
+}
+
+static const struct kernel_param_ops kbase_global_unprivileged_profiling_ops = {
+	.get = param_get_int,
+	.set = kbase_unprivileged_global_profiling_set,
+};
+
+module_param_cb(kbase_unprivileged_global_profiling,
+		&kbase_global_unprivileged_profiling_ops,
+		&kbase_unprivileged_global_profiling, 0600);
+
+static bool timeline_is_permitted(void)
+{
+	return kbase_unprivileged_global_profiling || capable(CAP_SYS_ADMIN);
+}
 
 
 /* The period of autoflush checker execution in milliseconds. */
@@ -184,6 +220,9 @@ int kbase_timeline_io_acquire(struct kbase_device *kbdev, u32 flags)
 	int ret;
 	u32 timeline_flags = TLSTREAM_ENABLED | flags;
 	struct kbase_timeline *timeline = kbdev->timeline;
+
+	if (!timeline_is_permitted())
+		return -EPERM;
 
 	if (!atomic_cmpxchg(timeline->timeline_flags, 0, timeline_flags)) {
 		int rcode;
