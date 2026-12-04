@@ -1015,7 +1015,7 @@ static int usbpd_pm_switch_cp_charge_mode(struct usbpd_pm *pdpm)
 
 static int usbpd_pm_enable_sw(struct usbpd_pm *pdpm, bool enable)
 {
-	int ret;
+	int ret = 0;
 
 	if (!pdpm->sw_psy) {
 		pdpm->sw_psy = power_supply_get_by_name("battery");
@@ -1029,7 +1029,7 @@ static int usbpd_pm_enable_sw(struct usbpd_pm *pdpm, bool enable)
 
 static int usbpd_pm_check_sw_enabled(struct usbpd_pm *pdpm)
 {
-	int ret;
+	int ret = 0;
 	//union power_supply_propval val = {0,};
 
 	if (!pdpm->sw_psy) {

@@ -574,7 +574,7 @@ static int cp_set_qc_bus_protections(int hvdcp3_type)
 
 static int cp_enable_sw(bool enable)
 {
-	int ret;
+	int ret = 0;
 	struct power_supply *psy;
 
 	psy = cp_get_sw_psy();
@@ -625,7 +625,7 @@ static int cp_check_fc_enabled(void)
 
 static int cp_check_sw_enabled(void)
 {
-	int ret;
+	int ret = 0;
 	struct power_supply *psy;
 
 	psy = cp_get_sw_psy();

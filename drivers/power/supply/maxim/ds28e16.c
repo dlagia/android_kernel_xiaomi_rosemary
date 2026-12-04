@@ -418,7 +418,7 @@ unsigned char *read_buf, int *read_len, int write_len)
 	if ((ow_reset()) != 0) {
 		ds_err("Failed to reset ds28e16!\n");
 		ow_reset();
-		return ERROR_NO_DEVICE;
+		return DS_FALSE;
 	}
 
 	write_byte(CMD_SKIP_ROM);

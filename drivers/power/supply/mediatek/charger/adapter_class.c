@@ -489,22 +489,21 @@ static ssize_t request_vdm_cmd_store(struct device *dev,
 {
 	struct adapter_device *adapter_dev = to_adapter_device(dev);
 	int cmd, ret;
-	unsigned char buffer[64];
+	unsigned char buffer[64] = { 0 };
 	//unsigned char data[32];
 	unsigned char *data;
-	unsigned int count;
+	unsigned int count = 0;
 	int i;
 
-	if (in_interrupt()) {
-		data = kmalloc(40, GFP_ATOMIC);
-		pr_info("%s: kmalloc atomic ok.\n", __func__);
-	} else {
-		data = kmalloc(40, GFP_KERNEL);
-		pr_info("%s: kmalloc kernel ok.\n", __func__);
-	}
-	memset(data, 0, 40);
+	data = kzalloc(40, in_interrupt() ? GFP_ATOMIC : GFP_KERNEL);
+	if (!data)
+		return -ENOMEM;
 
-	ret = sscanf(buf, "%d,%s\n", &cmd, buffer);
+	ret = sscanf(buf, "%d,%63s\n", &cmd, buffer);
+	if (ret < 1) {
+		kfree(data);
+		return -EINVAL;
+	}
 	pr_info("%s:cmd:%d, buffer:%s\n", __func__, cmd, buffer);
 
 	StringToHex(buffer, data, &count);

@@ -836,22 +836,20 @@ static int pd_request_vdm_cmd(struct adapter_device *dev,
 	int i;
 	// test
 
-	if (in_interrupt()) {
-		int_data = kmalloc(40, GFP_ATOMIC);
-		vdm_data = kmalloc(sizeof(*vdm_data), GFP_ATOMIC);
-		pr_info("%s: kmalloc atomic ok.\n", __func__);
-	} else {
-		int_data = kmalloc(40, GFP_KERNEL);
-		vdm_data = kmalloc(sizeof(*vdm_data), GFP_KERNEL);
-		pr_info("%s: kmalloc kernel ok.\n", __func__);
+	int_data = kzalloc(40, in_interrupt() ? GFP_ATOMIC : GFP_KERNEL);
+	vdm_data = kzalloc(sizeof(*vdm_data), in_interrupt() ? GFP_ATOMIC : GFP_KERNEL);
+	if (!int_data || !vdm_data) {
+		rc = -ENOMEM;
+		goto out;
 	}
-	memset(int_data, 0, 40);
 
 	charToint(data, data_len, int_data, &outlen);
 
 	info = (struct mtk_pd_adapter_info *)adapter_dev_get_drvdata(dev);
-	if (info == NULL || info->tcpc == NULL)
-		return MTK_ADAPTER_ERROR;
+	if (info == NULL || info->tcpc == NULL) {
+		rc = MTK_ADAPTER_ERROR;
+		goto out;
+	}
 
 	vdm_hdr = VDM_HDR(info->adapter_dev->adapter_svid, USBPD_VDM_REQUEST, cmd);
 	vdm_data->wait_resp = true;
@@ -865,7 +863,7 @@ static int pd_request_vdm_cmd(struct adapter_device *dev,
 		rc = tcpm_dpm_send_custom_vdm(info->tcpc, vdm_data, &cb_data);//&tcp_dpm_evt_cb_null
 		if (rc < 0) {
 			chr_err("failed to send %d\n", cmd);
-			return rc;
+			goto out;
 		}
 		break;
 	case USBPD_UVDM_VERIFIED:
@@ -884,7 +882,7 @@ static int pd_request_vdm_cmd(struct adapter_device *dev,
 		rc = tcpm_dpm_send_custom_vdm(info->tcpc, vdm_data, &cb_data);//&tcp_dpm_evt_cb_null
 		if (rc < 0) {
 			chr_err("failed to send %d\n", cmd);
-			return rc;
+			goto out;
 		}
 		break;
 	case USBPD_UVDM_SESSION_SEED:
@@ -900,13 +898,15 @@ static int pd_request_vdm_cmd(struct adapter_device *dev,
 		rc = tcpm_dpm_send_custom_vdm(info->tcpc, vdm_data, &cb_data);//&tcp_dpm_evt_cb_null
 		if (rc < 0) {
 			chr_err("failed to send %d\n", cmd);
-			return rc;
+			goto out;
 		}
 		break;
 	default:
 		chr_err("cmd:%d is not support\n", cmd);
 		break;
 	}
+out:
+	kfree(vdm_data);
 	kfree(int_data);
 	return rc;
 }
