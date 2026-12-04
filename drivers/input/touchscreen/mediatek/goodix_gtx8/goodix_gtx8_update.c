@@ -1292,7 +1292,7 @@ static ssize_t goodix_sysfs_fwsize_store(
 	if (!fw_ctrl)
 		return -EINVAL;
 
-	if (sscanf(buf, "%zu", &size) < 0 || !size) {
+	if (sscanf(buf, "%zu", &size) != 1 || !size || size > (8 << 20)) {
 		ts_err("Failed to get fwsize");
 		return -EFAULT;
 	}
@@ -1305,6 +1305,8 @@ static ssize_t goodix_sysfs_fwsize_store(
 		return -ENOMEM;
 	}
 	mutex_lock(&fw_ctrl->mutex);
+	if (fw_ctrl->fw_data.firmware && (fw_ctrl->mode & UPDATE_MODE_SRC_SYSFS))
+		vfree(fw_ctrl->fw_data.firmware);
 	memset(fw, 0x00, sizeof(*fw) + size);
 	data = (u8 **)&fw->data;
 	*data = (u8 *)fw + sizeof(struct firmware);
@@ -1324,19 +1326,18 @@ static ssize_t goodix_sysfs_fwimage_store(struct file *file,
 
 	fw_data = &fw_ctrl->fw_data;
 
-	if (!fw_data->firmware) {
+	mutex_lock(&fw_ctrl->mutex);
+	if (!fw_data->firmware || !(fw_ctrl->mode & UPDATE_MODE_SRC_SYSFS)) {
+		mutex_unlock(&fw_ctrl->mutex);
 		ts_err("Need set fw image size first");
 		return -ENOMEM;
 	}
 
-	if (fw_data->firmware->size == 0) {
-		ts_err("Invalid firmware size");
-		return -EINVAL;
-	}
-
-	if (pos + count > fw_data->firmware->size)
+	if (pos < 0 || pos > fw_data->firmware->size ||
+	    count > fw_data->firmware->size - pos) {
+		mutex_unlock(&fw_ctrl->mutex);
 		return -EFAULT;
-	mutex_lock(&fw_ctrl->mutex);
+	}
 	memcpy((u8 *)&fw_data->firmware->data[pos], buf, count);
 	mutex_unlock(&fw_ctrl->mutex);
 	return count;
@@ -1392,7 +1393,7 @@ static int goodix_fw_sysfs_init(struct goodix_ts_core *core_data, struct fw_upda
 	}
 
 	fw_ctrl->attr_fwimage.attr.name = "fwimage";
-	fw_ctrl->attr_fwimage.attr.mode = S_IRUGO | S_IWUGO;
+	fw_ctrl->attr_fwimage.attr.mode = 0644;
 	fw_ctrl->attr_fwimage.size = 0;
 	fw_ctrl->attr_fwimage.write = goodix_sysfs_fwimage_store;
 	ret = sysfs_create_bin_file(fw_ctrl->kobj, &fw_ctrl->attr_fwimage);
