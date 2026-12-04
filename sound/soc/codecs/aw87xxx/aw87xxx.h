@@ -130,14 +130,14 @@ struct aw87xxx {
 	char cfg_name[AW87XXX_MODE_MAX][AW87XXX_CFG_NAME_MAX];
 	char vmax_cfg_name[AW87XXX_CFG_NAME_MAX];
 	char chip_name[10];
-	char bus_num[2];
+	char bus_num[4];
 
 	int reset_gpio;
 
 	int32_t pa_channel;
 
 	char *name_suffix;
-	char channel[2];
+	char channel[4];
 	char *end;
 
 	spinlock_t bin_parse_lock;

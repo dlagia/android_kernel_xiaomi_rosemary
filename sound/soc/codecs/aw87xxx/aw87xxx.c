@@ -254,7 +254,7 @@ unsigned char aw87xxx_show_current_mode(int32_t channel)
 {
 	struct aw87xxx *aw87xxx;
 	struct list_head *pos;
-	uint8_t ret;
+	uint8_t ret = 0;
 
 	list_for_each(pos, &g_aw87xxx_device_list) {
 		aw87xxx = list_entry(pos, struct aw87xxx, list);
@@ -284,7 +284,7 @@ int aw87xxx_audio_scene_load(uint8_t mode, int32_t channel)
 	struct aw87xxx_scene_param *scene_param;
 	struct list_head *pos;
 	struct aw87xxx *aw87xxx;
-	int ret;
+	int ret = -ENODEV;
 
 	list_for_each(pos, &g_aw87xxx_device_list) {
 		aw87xxx = list_entry(pos, struct aw87xxx, list);
@@ -1127,7 +1127,7 @@ static void aw87xxx_int_to_str(struct aw87xxx *aw87xxx)
 
 
 	if (temp_channel >= 0) {
-		snprintf(aw87xxx->channel, sizeof(aw87xxx->channel) + 1, "%d",
+		snprintf(aw87xxx->channel, sizeof(aw87xxx->channel), "%d",
 			 temp_channel);
 		aw_dev_info(aw87xxx->dev, "%s: channel: %s", __func__,
 					aw87xxx->channel);
@@ -1145,7 +1145,7 @@ static void aw87xxx_parse_channel_dt(struct aw87xxx *aw87xxx,
 	aw_dev_info(aw87xxx->dev, "%s enter, dev_i2c%d@0x%02X\n", __func__,
 		    aw87xxx->i2c_seq, aw87xxx->i2c_addr);
 
-	snprintf(aw87xxx->bus_num, sizeof(aw87xxx->bus_num) + 1, "%d",
+	snprintf(aw87xxx->bus_num, sizeof(aw87xxx->bus_num), "%d",
 		 aw87xxx->i2c_seq);
 	if (aw87xxx->i2c_addr == 0x58) {
 		aw87xxx->name_suffix = "58";
