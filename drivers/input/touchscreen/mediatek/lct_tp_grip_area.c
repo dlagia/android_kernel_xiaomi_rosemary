@@ -90,6 +90,7 @@ int init_lct_tp_grip_area(set_screen_angle_callback set_fun, get_screen_angle_ca
 	if (IS_ERR_OR_NULL(lct_tp_p->proc_entry_tp_grip_area)) {
 		TP_LOGE("add /proc/%s error\n", TP_GRIP_AREA_NAME);
 		kfree(lct_tp_p);
+		lct_tp_p = NULL;
 		return -1;
 	}
 	TP_LOGW("/proc/%s is okay!\n", TP_GRIP_AREA_NAME);
@@ -112,6 +113,7 @@ void uninit_lct_tp_grip_area(void)
 	}
 
 	kfree(lct_tp_p);
+	lct_tp_p = NULL;
 }
 EXPORT_SYMBOL(uninit_lct_tp_grip_area);
 
@@ -142,7 +144,7 @@ static ssize_t lct_proc_tp_grip_area_read(struct file *file, char __user *buf, s
 	if (*ppos)
 		return 0;
 
-	page = kzalloc(size + 1, GFP_KERNEL);
+	page = kzalloc(32, GFP_KERNEL);
 	if (IS_ERR_OR_NULL(page))
 		return ret;
 
@@ -154,7 +156,7 @@ static ssize_t lct_proc_tp_grip_area_read(struct file *file, char __user *buf, s
 		}
 		lct_tp_p->screen_angle = ret;
 	}
-	cnt = sprintf(page, "%d\n", lct_tp_p->screen_angle);
+	cnt = scnprintf(page, 32, "%d\n", lct_tp_p->screen_angle);
 	cnt = simple_read_from_buffer(buf, size, ppos, page, cnt);
 	if (*ppos != cnt)
 		*ppos = cnt;
@@ -173,6 +175,9 @@ static ssize_t lct_proc_tp_grip_area_write(struct file *file, const char __user 
 	char *cmd = NULL;
 	int angle = 0;
 
+	if (size == 0 || size > 32)
+		return -EINVAL;
+
 	cmd = kzalloc(size + 1, GFP_KERNEL);
 	if (IS_ERR_OR_NULL(cmd))
 		return -ENOMEM;
@@ -182,7 +187,7 @@ static ssize_t lct_proc_tp_grip_area_write(struct file *file, const char __user 
 		goto out;
 
 	cmd[size] = '\0';
-	if (sscanf(cmd, "%d", &angle) < 0)
+	if (sscanf(cmd, "%d", &angle) != 1)
 		goto out;
 
 	if (angle < 0 || angle > 360) {

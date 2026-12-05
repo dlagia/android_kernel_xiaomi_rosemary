@@ -90,7 +90,6 @@ static ssize_t fts_debug_write(
     int buflen = count;
     int writelen = 0;
     int ret = 0;
-    char tmp[PROC_BUF_SIZE];
     struct fts_ts_data *ts_data = fts_data;
     struct ftxxxx_proc *proc = &ts_data->proc;
 
@@ -146,6 +145,7 @@ static ssize_t fts_debug_write(
         writelen = buflen - 1;
         if (writelen >= FTX_MAX_COMMMAND_LENGTH) {
             FTS_ERROR("cmd(PROC_READ_DATA) length(%d) fail", writelen);
+            ret = -EINVAL;
             goto proc_write_err;
         }
         memcpy(proc->cmd, writebuf + 1, writelen);
@@ -170,9 +170,7 @@ static ssize_t fts_debug_write(
         break;
 
     case PROC_HW_RESET:
-        snprintf(tmp, PROC_BUF_SIZE, "%s", writebuf + 1);
-        tmp[buflen - 1] = '\0';
-        if (strncmp(tmp, "focal_driver", 12) == 0) {
+        if ((buflen > 12) && (strncmp((char *)writebuf + 1, "focal_driver", 12) == 0)) {
             FTS_INFO("APK execute HW Reset");
             fts_reset_proc(0);
         }
@@ -298,7 +296,6 @@ static int fts_debug_write(
     int buflen = count;
     int writelen = 0;
     int ret = 0;
-    char tmp[PROC_BUF_SIZE];
     struct fts_ts_data *ts_data = fts_data;
     struct ftxxxx_proc *proc = &ts_data->proc;
 
@@ -354,6 +351,7 @@ static int fts_debug_write(
         writelen = buflen - 1;
         if (writelen >= FTX_MAX_COMMMAND_LENGTH) {
             FTS_ERROR("cmd(PROC_READ_DATA) length(%d) fail", writelen);
+            ret = -EINVAL;
             goto proc_write_err;
         }
         memcpy(proc->cmd, writebuf + 1, writelen);
@@ -378,9 +376,7 @@ static int fts_debug_write(
         break;
 
     case PROC_HW_RESET:
-        snprintf(tmp, PROC_BUF_SIZE, "%s", writebuf + 1);
-        tmp[buflen - 1] = '\0';
-        if (strncmp(tmp, "focal_driver", 12) == 0) {
+        if ((buflen > 12) && (strncmp((char *)writebuf + 1, "focal_driver", 12) == 0)) {
             FTS_INFO("APK execute HW Reset");
             fts_reset_proc(0);
         }
