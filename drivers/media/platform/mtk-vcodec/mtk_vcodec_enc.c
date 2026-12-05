@@ -1513,10 +1513,22 @@ static int vidioc_venc_qbuf(struct file *file, void *priv,
 
 		buf_att = dma_buf_attach(mtkbuf->frm_buf.meta_dma,
 			&ctx->dev->plat_dev->dev);
+		if (IS_ERR(buf_att)) {
+			mtk_v4l2_err("dma_buf_attach fail %p.\n", buf_att);
+			/* lepas ref dari dma_buf_get() */
+			dma_buf_put(mtkbuf->frm_buf.meta_dma);
+			mtkbuf->frm_buf.meta_dma = NULL;
+			mtkbuf->frm_buf.has_meta = 0;
+			return -EINVAL;
+		}
 		sgt = dma_buf_map_attachment(buf_att, DMA_TO_DEVICE);
 		if (IS_ERR_OR_NULL(sgt)) {
 			mtk_v4l2_err("dma_buf_map_attachment fail %p.\n", sgt);
 			dma_buf_detach(mtkbuf->frm_buf.meta_dma, buf_att);
+			/* lepas ref dari dma_buf_get() */
+			dma_buf_put(mtkbuf->frm_buf.meta_dma);
+			mtkbuf->frm_buf.meta_dma = NULL;
+			mtkbuf->frm_buf.has_meta = 0;
 			return -EINVAL;
 		}
 		mtkbuf->frm_buf.meta_addr = sg_dma_address(sgt->sgl);
