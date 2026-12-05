@@ -1862,7 +1862,7 @@ s32 exfat_alloc_cluster(struct super_block *sb, s32 num_alloc, CHAIN_T *p_chain)
 		hint_clu = test_alloc_bitmap(sb, p_fs->clu_srch_ptr-2);
 		if (hint_clu == CLUSTER_32(~0))
 			return 0;
-	} else if (hint_clu >= p_fs->num_clusters) {
+	} else if ((hint_clu < 2) || (hint_clu >= p_fs->num_clusters)) {
 		hint_clu = 2;
 		p_chain->flags = 0x01;
 	}
@@ -2160,7 +2160,11 @@ s32 load_alloc_bitmap(struct super_block *sb)
 
 			if (ep->flags == 0x0) {
 				p_fs->map_clu  = GET32_A(ep->start_clu);
-				map_size = (u32) GET64_A(ep->size);
+				map_size = ((p_fs->num_clusters - 2 - 1) >> 3) + 1;
+
+				/* bitmap lebih kecil dari jumlah cluster -> vol_amap[] OOB */
+				if (GET64_A(ep->size) < map_size)
+					return FFS_FORMATERR;
 
 				p_fs->map_sectors = ((map_size-1) >> p_bd->sector_size_bits) + 1;
 
@@ -2223,6 +2227,10 @@ s32 set_alloc_bitmap(struct super_block *sb, u32 clu)
 	i = clu >> (p_bd->sector_size_bits + 3);
 	b = clu & ((p_bd->sector_size << 3) - 1);
 
+	/* clu dari disk: tolak di luar vol_amap[] */
+	if ((clu >= p_fs->num_clusters - 2) || (i >= p_fs->map_sectors))
+		return FFS_MEDIAERR;
+
 	sector = START_SECTOR(p_fs->map_clu) + i;
 
 	exfat_bitmap_set((u8 *) p_fs->vol_amap[i]->b_data, b);
@@ -2244,6 +2252,10 @@ s32 clr_alloc_bitmap(struct super_block *sb, u32 clu)
 
 	i = clu >> (p_bd->sector_size_bits + 3);
 	b = clu & ((p_bd->sector_size << 3) - 1);
+
+	/* clu dari disk: tolak di luar vol_amap[] */
+	if ((clu >= p_fs->num_clusters - 2) || (i >= p_fs->map_sectors))
+		return FFS_MEDIAERR;
 
 	sector = START_SECTOR(p_fs->map_clu) + i;
 
@@ -3287,10 +3299,15 @@ ENTRY_SET_CACHE_T *get_entry_set_in_dir(struct super_block *sb, CHAIN_T *p_dir, 
 		&& (entry_type != TYPE_DIR))
 		goto err_out;
 
-	if (type == ES_ALL_ENTRIES)
+	if (type == ES_ALL_ENTRIES) {
+		/* minimal stream + 1 nama (ep+1 dipakai pemanggil); 255+1 meluap u8 */
+		if ((((FILE_DENTRY_T *)ep)->num_ext < 2) ||
+		    (((FILE_DENTRY_T *)ep)->num_ext == 0xFF))
+			goto err_out;
 		num_entries = ((FILE_DENTRY_T *)ep)->num_ext+1;
-	else
+	} else {
 		num_entries = type;
+	}
 
 	DPRINTK("trying to kmalloc %zx bytes for %d entries\n", offsetof(ENTRY_SET_CACHE_T, __buf) + (num_entries)  * sizeof(DENTRY_T), num_entries);
 	es = kmalloc(offsetof(ENTRY_SET_CACHE_T, __buf) + (num_entries)  * sizeof(DENTRY_T), GFP_KERNEL);
@@ -3727,13 +3744,17 @@ s32 fat_find_dir_entry(struct super_block *sb, CHAIN_T *p_dir, UNI_NAME_T *p_uni
 			} else if (entry_type == TYPE_EXTEND) {
 				if (is_feasible_entry) {
 					ext_ep = (EXT_DENTRY_T *) ep;
-					if (ext_ep->order > 0x40) {
+					if (ext_ep->order > 0x40)
 						order = (s32)(ext_ep->order - 0x40);
-						uniname = p_uniname->name + 13 * (order-1);
-					} else {
+					else
 						order = (s32) ext_ep->order;
-						uniname -= 13;
-					}
+
+					/* order dari disk: 20 x 13 = MAX_NAME_LENGTH */
+					if ((order < 1) || (order > 20))
+						is_feasible_entry = FALSE;
+				}
+				if (is_feasible_entry) {
+					uniname = p_uniname->name + 13 * (order-1);
 
 					len = extract_uni_name_from_ext_entry(ext_ep, entry_uniname, order);
 
@@ -3856,26 +3877,28 @@ s32 exfat_find_dir_entry(struct super_block *sb, CHAIN_T *p_dir, UNI_NAME_T *p_u
 					if (is_feasible_entry) {
 						name_ep = (NAME_DENTRY_T *) ep;
 
-						if ((++order) == 2)
-							uniname = p_uniname->name;
-						else
-							uniname += 15;
-
-						len = extract_uni_name_from_name_entry(name_ep, entry_uniname, order);
-
-						unichar = *(uniname+len);
-						*(uniname+len) = 0x0;
-
-						if (nls_uniname_cmp(sb, uniname, entry_uniname)) {
+						/* entri nama tanpa stream / num_ext dari disk: jangan lewat p_uniname->name[] */
+						if (((++order) < 2) || ((order - 1) * 15 >= MAX_NAME_LENGTH)) {
 							is_feasible_entry = FALSE;
-							step = num_ext_entries - order + 1;
-						} else if (order == num_ext_entries) {
-							p_fs->hint_uentry.dir = CLUSTER_32(~0);
-							p_fs->hint_uentry.entry = -1;
-							return dentry - (num_ext_entries);
-						}
+						} else {
+							uniname = p_uniname->name + (order - 2) * 15;
 
-						*(uniname+len) = unichar;
+							len = extract_uni_name_from_name_entry(name_ep, entry_uniname, order);
+
+							unichar = *(uniname+len);
+							*(uniname+len) = 0x0;
+
+							if (nls_uniname_cmp(sb, uniname, entry_uniname)) {
+								is_feasible_entry = FALSE;
+								step = num_ext_entries - order + 1;
+							} else if (order == num_ext_entries) {
+								p_fs->hint_uentry.dir = CLUSTER_32(~0);
+								p_fs->hint_uentry.entry = -1;
+								return dentry - (num_ext_entries);
+							}
+
+							*(uniname+len) = unichar;
+						}
 					}
 				} else {
 					is_feasible_entry = FALSE;
@@ -4136,7 +4159,7 @@ void fat_get_uni_name_from_ext_entry(struct super_block *sb, CHAIN_T *p_dir, s32
 	EXT_DENTRY_T *ep;
 	FS_INFO_T *p_fs = &(EXFAT_SB(sb)->fs_info);
 
-	for (entry--, i = 1; entry >= 0; entry--, i++) {
+	for (entry--, i = 1; (entry >= 0) && (i <= 20); entry--, i++) {
 		ep = (EXT_DENTRY_T *) get_entry_in_dir(sb, p_dir, entry, NULL);
 		if (!ep)
 			return;
@@ -4175,7 +4198,8 @@ void exfat_get_uni_name_from_ext_entry(struct super_block *sb, CHAIN_T *p_dir, s
 	* Third entry  : first file-name entry
 	* So, the index of first file-name dentry should start from 2.
 	*/
-	for (i = 2; i < es->num_entries; i++, ep++) {
+	/* tiap entri menulis 15 char + NUL; num_entries dari disk bisa 255 */
+	for (i = 2; (i < es->num_entries) && ((i - 1) * 15 < MAX_NAME_LENGTH); i++, ep++) {
 		if (p_fs->fs_func->get_entry_type(ep) == TYPE_EXTEND)
 			extract_uni_name_from_name_entry((NAME_DENTRY_T *)ep, uniname, i);
 		else
@@ -4648,6 +4672,12 @@ s32 exfat_mount(struct super_block *sb, PBR_SECTOR_T *p_pbr)
 	BD_INFO_T *p_bd = &(EXFAT_SB(sb)->bd_info);
 
 	if (p_bpb->num_fats == 0)
+		return FFS_FORMATERR;
+
+	/* cluster maks 32MB (spek exFAT); clu_count maks 0xFFFFFFF5 */
+	if ((p_bpb->sectors_per_clu_bits > 25 - p_bd->sector_size_bits) ||
+	    (GET32(p_bpb->clu_count) == 0) ||
+	    (GET32(p_bpb->clu_count) > 0xFFFFFFF5))
 		return FFS_FORMATERR;
 
 	p_fs->sectors_per_clu = 1 << p_bpb->sectors_per_clu_bits;

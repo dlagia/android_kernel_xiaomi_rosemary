@@ -845,8 +845,15 @@ static struct dentry *exfat_lookup(struct inode *dir, struct dentry *dentry,
 
 	i_mode = inode->i_mode;
 	if (S_ISLNK(i_mode) && !EXFAT_I(inode)->target) {
+		/* ukuran symlink dari disk: -1 -> kmalloc(0) lalu ditulis */
+		if ((i_size_read(inode) < 0) || (i_size_read(inode) >= PATH_MAX)) {
+			iput(inode);
+			err = -EIO;
+			goto error;
+		}
 		EXFAT_I(inode)->target = kmalloc(i_size_read(inode)+1, GFP_KERNEL);
 		if (!EXFAT_I(inode)->target) {
+			iput(inode);
 			err = -ENOMEM;
 			goto error;
 		}
