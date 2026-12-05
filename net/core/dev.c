@@ -4179,9 +4179,13 @@ static int netif_rx_list_internal(struct list_head *head)
 			unsigned int qtail;
 
 			skb_list_del_init(skb);
+			/* get_cpu() per skb harus dipasangkan put_cpu() per skb
+			 * (seperti netif_rx_internal); sebelumnya preempt_count
+			 * bocor N-1 tiap batch
+			 */
 			ret = enqueue_to_backlog(skb, get_cpu(), &qtail);
+			put_cpu();
 		}
-		put_cpu();
 	}
 	rcu_read_unlock();
 
