@@ -17,6 +17,7 @@
 #include <linux/unistd.h>
 #include <linux/module.h>
 #include <linux/sched.h>
+#include <linux/slab.h>
 
 
 #include "fpsgo_common.h"
@@ -178,13 +179,24 @@ static void fpsgo_notifier_wq_cb_nn_job_end(int pid, int tid,
 		tid, mid);
 
 	if (!fpsgo_is_enable())
-		return;
+		goto out_free;
 
 	hw_type = fpsgo_ctrl2xgf_nn_job_end(tid, mid);
 
-	if (boost && device && exec_time)
+	if (boost && device && exec_time) {
 		fpsgo_ctrl2eara_nn_job_collect(pid, tid, mid,
 			hw_type, num_step, boost, device, exec_time);
+#if defined(CONFIG_MTK_EARA_AI)
+		/* eara_job membebaskan boost/device/exec_time */
+		return;
+#endif
+	}
+
+out_free:
+	/* array dari perf_ioctl (kmalloc_array): stub eara tidak membebaskan */
+	kfree(boost);
+	kfree(device);
+	kfree(exec_time);
 }
 
 static void fpsgo_notifier_wq_cb_bqid(int pid, unsigned long long bufID,
@@ -439,7 +451,7 @@ void fpsgo_notify_nn_job_end(int pid, int tid, unsigned long long mid,
 	int size;
 
 	if (!fpsgo_is_enable())
-		return;
+		goto out_free;
 
 	vpPush =
 		(struct FPSGO_NOTIFIER_PUSH_TAG *)
@@ -447,13 +459,13 @@ void fpsgo_notify_nn_job_end(int pid, int tid, unsigned long long mid,
 
 	if (!vpPush) {
 		FPSGO_LOGE("[FPSGO_CTRL] OOM\n");
-		return;
+		goto out_free;
 	}
 
 	if (!g_psNotifyWorkQueue) {
 		FPSGO_LOGE("[FPSGO_CTRL] NULL WorkQueue\n");
 		fpsgo_free(vpPush, sizeof(struct FPSGO_NOTIFIER_PUSH_TAG));
-		return;
+		goto out_free;
 	}
 
 	size = num_step * MAX_DEVICE;
@@ -468,6 +480,13 @@ void fpsgo_notify_nn_job_end(int pid, int tid, unsigned long long mid,
 
 	INIT_WORK(&vpPush->sWork, fpsgo_notifier_wq_cb);
 	queue_work(g_psNotifyWorkQueue, &vpPush->sWork);
+	return;
+
+out_free:
+	/* array belum diserahkan ke work: bebaskan di sini */
+	kfree(boost);
+	kfree(device);
+	kfree(exec_time);
 }
 
 
