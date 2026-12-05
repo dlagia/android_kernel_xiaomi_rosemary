@@ -278,8 +278,10 @@ int fuse_passthrough_open(struct fuse_dev *fud,
 	if (res > 0)
 		return res;
 
+	/* release() already did fput(passthrough->filp) */
 	fuse_passthrough_release(passthrough);
 	kfree(passthrough);
+	return res;
 
 err_free_file:
 	fput(passthrough_filp);
