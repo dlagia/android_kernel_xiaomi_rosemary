@@ -529,11 +529,20 @@ schedule_next:
 			prRmRep->pucReportFrameBuff;
 		COPY_MAC_ADDR(prTsmReq->aucPeerAddr,
 			prReportFrame->aucDestAddr);
-		IE_FOR_EACH(pucIE, prCurrReq->ucLength - 3, u2OffSet) {
+		/* sub-elemen mulai setelah field TSM (12 byte), bukan di
+		 * awal elemen; panjang sudah divalidasi >= 3 + 12
+		 */
+		IE_FOR_EACH(pucIE, prCurrReq->ucLength - 3 -
+			(uint16_t)OFFSET_OF(struct RM_TS_MEASURE_REQ,
+				aucSubElements), u2OffSet) {
 			switch (IE_ID(pucIE)) {
 			case 1: /* Triggered Reporting */
-				kalMemCopy(&prTsmReq->rTriggerCond,
-					pucIE+2, IE_LEN(pucIE));
+				/* IE_LEN dari frame AP (<=255): rTriggerCond 6 byte */
+				kalMemCopy(&prTsmReq->rTriggerCond, pucIE+2,
+					IE_LEN(pucIE) <
+					sizeof(prTsmReq->rTriggerCond) ?
+					IE_LEN(pucIE) :
+					sizeof(prTsmReq->rTriggerCond));
 				break;
 			case 221: /* Vendor Specified */
 				break; /* No vendor IE now */
@@ -730,7 +739,9 @@ u_int8_t rrmFillScanMsg(struct ADAPTER *prAdapter,
 			uint8_t ucChannelCnt = prApChnl->ucLength - 1;
 			uint8_t ucIndex = 0;
 
-			if (prBeaconReq->ucChannel == 0)
+			/* ucLength 0 -> ucChannelCnt 255: baca lewat sub-elemen */
+			if (prBeaconReq->ucChannel == 0 ||
+			    prApChnl->ucLength < 1)
 				break;
 			prMsg->eScanChannel = SCAN_CHANNEL_SPECIFIED;
 			ucOpClass = prApChnl->ucOpClass;

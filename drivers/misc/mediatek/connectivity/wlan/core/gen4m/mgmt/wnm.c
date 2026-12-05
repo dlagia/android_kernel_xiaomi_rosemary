@@ -713,6 +713,12 @@ void wnmRecvBTMRequest(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb)
 		struct SUB_IE_BSS_TERM_DURATION *prBssTermDuration =
 			(struct SUB_IE_BSS_TERM_DURATION *)pucOptInfo;
 
+		/* field dari frame: jangan baca lewat ujung frame */
+		if (prSwRfb->u2PacketLen <
+		    u2TmpLen + sizeof(*prBssTermDuration)) {
+			DBGLOG(WNM, WARN, "BTM: BSS term duration terpotong\n");
+			return;
+		}
 		prBtmParam->u2TermDuration = prBssTermDuration->u2Duration;
 		kalMemCopy(prBtmParam->aucTermTsf,
 			   prBssTermDuration->aucTermTsf, 8);
@@ -720,6 +726,12 @@ void wnmRecvBTMRequest(IN struct ADAPTER *prAdapter, IN struct SW_RFB *prSwRfb)
 		u2TmpLen += sizeof(*prBssTermDuration);
 	}
 	if (ucRequestMode & WNM_BSS_TM_REQ_ESS_DISASSOC_IMMINENT) {
+		/* panjang URL dari frame: jangan baca lewat ujung frame */
+		if (prSwRfb->u2PacketLen < u2TmpLen + 1 ||
+		    prSwRfb->u2PacketLen < u2TmpLen + 1 + pucOptInfo[0]) {
+			DBGLOG(WNM, WARN, "BTM: session URL terpotong\n");
+			return;
+		}
 		kalMemCopy(prBtmParam->aucSessionURL, &pucOptInfo[1],
 			   pucOptInfo[0]);
 		prBtmParam->ucSessionURLLen = pucOptInfo[0];
