@@ -1079,6 +1079,11 @@ u_int8_t wmmParseQosAction(IN struct ADAPTER *prAdapter,
 		}
 
 		/*for each IE*/
+		/* u16: frame lebih pendek dari header + body meluap ~64K */
+		if (prSwRfb->u2PacketLen < prSwRfb->u2HeaderLen +
+		    (uint16_t)(OFFSET_OF(struct ACTION_ADDTS_RSP_FRAME,
+				aucInfoElem) - WLAN_MAC_HEADER_LEN))
+			break;
 		u2IEsBufLen =
 			prSwRfb->u2PacketLen - prSwRfb->u2HeaderLen -
 			(uint16_t)(OFFSET_OF(struct ACTION_ADDTS_RSP_FRAME,
