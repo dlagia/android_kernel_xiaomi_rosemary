@@ -416,10 +416,17 @@ static s32 joycon_map_stick_val(struct joycon_stick_cal *cal, s32 val)
 	s32 max = cal->max;
 	s32 new_val;
 
+	/* kalibrasi dibaca dari flash SPI perangkat: max/min == center
+	 * (perangkat palsu/rusak) -> bagi nol di jalur raw_event
+	 */
 	if (val > center) {
+		if (max <= center)
+			return 0;
 		new_val = (val - center) * JC_MAX_STICK_MAG;
 		new_val /= (max - center);
 	} else {
+		if (min >= center)
+			return 0;
 		new_val = (center - val) * -JC_MAX_STICK_MAG;
 		new_val /= (center - min);
 	}
