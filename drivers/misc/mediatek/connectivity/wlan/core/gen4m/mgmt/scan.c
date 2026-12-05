@@ -1523,7 +1523,9 @@ void scanParsingRnrElement(IN struct ADAPTER *prAdapter,
 {
 	uint8_t *pucProfileIE, i = 0, j = 0, ucNewLink = FALSE;
 	uint8_t ucShortSsidOffset, ucBssParamOffset;
-	uint8_t ucBssidNum = 0, ucCurrentLength = 0, ucShortSsidNum = 0;
+	uint8_t ucBssidNum = 0, ucShortSsidNum = 0;
+	/* u16: langkah 4 + 16 x len bisa 256 -> u8 meluap ke 0 = loop abadi */
+	uint16_t ucCurrentLength = 0;
 	uint8_t ucRnrChNum, ucHasBssid = FALSE, ucScanEnable = TRUE;
 	uint8_t aucNullAddr[] = NULL_MAC_ADDR;
 	uint16_t u2TbttInfoCount, u2TbttInfoLength;
@@ -1542,7 +1544,8 @@ void scanParsingRnrElement(IN struct ADAPTER *prAdapter,
 		return;
 	}
 
-	while (ucCurrentLength < IE_LEN(pucIE)) {
+	/* header Neighbor AP Info (4 byte) harus muat di dalam IE */
+	while (ucCurrentLength + 4 <= IE_LEN(pucIE)) {
 		pucProfileIE = &IE_ID_EXT(pucIE) + ucCurrentLength;
 		prNeighborAPInfoField =
 			(struct NEIGHBOR_AP_INFO_FIELD *)pucProfileIE;
