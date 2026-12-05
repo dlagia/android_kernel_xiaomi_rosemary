@@ -685,6 +685,13 @@ void mscsProcessRobustAVStreaming(IN struct ADAPTER *prAdapter,
 	if (!prStaRec)
 		return;
 
+	/* kategori ini tak ada di arActionFrameReservedLen: frame pendek
+	 * membuat u2IELength (u16) meluap dan u2StatusCode dibaca lewat frame
+	 */
+	if (prSwRfb->u2PacketLen <
+	    OFFSET_OF(struct ACTION_MSCS_RSP_FRAME, aucMSCSDesc))
+		return;
+
 	DBGLOG(RX, INFO,
 		"Received RAVS action:%d\n", prRxFrame->ucAction);
 
