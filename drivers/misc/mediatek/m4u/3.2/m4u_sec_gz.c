@@ -384,7 +384,7 @@ m4u_gz_sec_reinit:
 		m4u_gz_en[mtk_iommu_sec_id] = 0;
 		m4u_gz_sec_context_deinit();
 		M4ULOG_HIGH("[MTEE]%s:init fail,ret=0x%x\n", __func__, ret);
-		return ret;
+		goto err; /* buka gM4u_gz_sec_init */
 	} else {
 		m4u_gz_en[mtk_iommu_sec_id] = 1;
 	}

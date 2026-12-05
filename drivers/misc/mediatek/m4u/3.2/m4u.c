@@ -620,7 +620,8 @@ static int m4u_create_sgtable_user(
 				vma_temp = find_vma(current->mm, va_align);
 				if (!vma_temp) {
 					M4UMSG("%s not find vma\n", __func__);
-					return -1;
+					ret = -1;
+					goto out; /* up_read(mmap_sem) */
 				}
 				M4UMSG
 					("%s:vm_s=0x%lx\n",

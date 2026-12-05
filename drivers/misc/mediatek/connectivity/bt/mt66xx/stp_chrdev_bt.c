@@ -806,6 +806,7 @@ static int BT_open(struct inode *inode, struct file *file)
 		qos_ctrl.task = create_singlethread_workqueue("pm_qos_task");
 		if (!qos_ctrl.task){
 			BT_LOG_PRT_ERR("fail to create pm_qos_task");
+			up(&qos_ctrl.sem);
 			return -EIO;
 		}
 		INIT_DELAYED_WORK(&qos_ctrl.work, pm_qos_release);

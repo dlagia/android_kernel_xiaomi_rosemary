@@ -1487,6 +1487,7 @@ void trigger_repaint(int type)
 				GFP_KERNEL);
 			if (IS_ERR_OR_NULL(repaint_job)) {
 				disp_aee_print("allocate repaint_job_t fail\n");
+				mutex_unlock(&repaint_queue_lock);
 				return;
 			}
 			INIT_LIST_HEAD(&repaint_job->link);

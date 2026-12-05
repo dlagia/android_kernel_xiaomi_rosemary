@@ -157,7 +157,9 @@ int udc_cmd_check(struct port_t *port,
 			/* dequeue */
 			*skb = __skb_dequeue(&port->rx_skb_list_hp);
 			if ((*skb) == NULL) {
-				spin_unlock_irqrestore(&port->rx_skb_list.lock, flags);
+				/* buka kunci yang memang dipegang (hp) */
+				spin_unlock_irqrestore(&port->rx_skb_list_hp.lock,
+					flags);
 				CCCI_ERROR_LOG(md_id, UDC,
 					"%s:__skb_dequeue fail\n", __func__);
 				return -1;

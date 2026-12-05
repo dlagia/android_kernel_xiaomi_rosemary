@@ -451,6 +451,7 @@ void mt_gpufreq_power_control_enable(bool cg, bool mtcmos, bool buck)
 				gpufreq_pr_err(
 						"@%s: enable VSRAM_GPU failed\n",
 						__func__);
+				mutex_unlock(&mt_gpufreq_lock);
 				return;
 			}
 		}
@@ -465,6 +466,7 @@ void mt_gpufreq_power_control_enable(bool cg, bool mtcmos, bool buck)
 				gpufreq_pr_err(
 						"@%s: enable VGPU failed\n",
 						__func__);
+				mutex_unlock(&mt_gpufreq_lock);
 				return;
 			}
 		}
