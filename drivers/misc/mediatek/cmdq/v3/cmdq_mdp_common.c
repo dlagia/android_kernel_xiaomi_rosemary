@@ -1411,10 +1411,20 @@ s32 cmdq_mdp_flush_async(struct cmdqCommandStruct *desc, bool user_space,
 
 	if (desc->prop_size && desc->prop_addr &&
 		desc->prop_size < CMDQ_MAX_USER_PROP_SIZE) {
-		handle->prop_addr = kzalloc(desc->prop_size, GFP_KERNEL);
+		/* property is always used as struct mdp_pmqos, allocate the
+		 * full struct so a short user property cannot be accessed
+		 * out of bounds (same as cmdq_mdp_handle_setup)
+		 */
+		handle->prop_addr = kzalloc(sizeof(struct mdp_pmqos),
+			GFP_KERNEL);
+		if (!handle->prop_addr) {
+			cmdq_task_destroy(handle);
+			CMDQ_TRACE_FORCE_END();
+			return -ENOMEM;
+		}
 		memcpy(handle->prop_addr, (void *)CMDQ_U32_PTR(desc->prop_addr),
-			desc->prop_size);
-		handle->prop_size = desc->prop_size;
+			min_t(u32, desc->prop_size, sizeof(struct mdp_pmqos)));
+		handle->prop_size = sizeof(struct mdp_pmqos);
 	} else {
 		handle->prop_addr = NULL;
 		handle->prop_size = 0;
@@ -2516,6 +2526,13 @@ static void cmdq_mdp_begin_task_virtual(struct cmdqRecStruct *handle,
 
 	if (!target_pmqos) {
 		CMDQ_ERR("%s no target_pmqos\n", __func__);
+#ifdef MDP_MMPATH
+		/* mmpath string still points to user space, do not let
+		 * end task kfree() it
+		 */
+		mdp_curr_pmqos->mdpMMpathString = 0;
+		mdp_curr_pmqos->mdpMMpathStringSize = 0;
+#endif
 		return;
 	}
 
@@ -2606,9 +2623,17 @@ static void cmdq_mdp_begin_task_virtual(struct cmdqRecStruct *handle,
 	mdp_curr_pmqos = (struct mdp_pmqos *)handle->prop_addr;
 
 	do {
-		if (mdp_curr_pmqos->mdpMMpathStringSize <= 0)
+		if (!mdp_curr_pmqos->mdpMMpathStringSize)
 			break;
-		addr1 = kcalloc(mdp_curr_pmqos->mdpMMpathStringSize,
+		/* bound user size and keep room for the terminating NUL
+		 * required by trace_MMPath()
+		 */
+		if (mdp_curr_pmqos->mdpMMpathStringSize >= PAGE_SIZE) {
+			mdp_curr_pmqos->mdpMMpathStringSize = 0;
+			CMDQ_ERR("[MDP] invalid mmpath size\n");
+			break;
+		}
+		addr1 = kcalloc(mdp_curr_pmqos->mdpMMpathStringSize + 1,
 			sizeof(char), GFP_KERNEL);
 		if (!addr1) {
 			mdp_curr_pmqos->mdpMMpathStringSize = 0;
