@@ -792,7 +792,7 @@ static ssize_t mt_scp_dvfs_ctrl_proc_write(
 {
 	char desc[64], cmd[32];
 	unsigned int len = 0;
-	int dvfs_opp;
+	int dvfs_opp = -2;	/* "opp" without value is rejected */
 	int n;
 
 	if (count <= 0)

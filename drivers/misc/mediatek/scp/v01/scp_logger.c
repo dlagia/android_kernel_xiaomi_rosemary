@@ -739,6 +739,14 @@ void scp_crash_log_move_to_buf(enum scp_core_id scp_id)
 	log_end_idx = readl((void __iomem *)(SCP_TCM +
 				last_log_info.scp_log_end_addr));
 
+	/* indexes come from a crashed SCP, do not trust them */
+	if (log_start_idx >= last_log_info.scp_log_buf_maxlen ||
+	    log_end_idx >= last_log_info.scp_log_buf_maxlen) {
+		pr_err("[SCP] %s: bad log idx %u/%u\n", __func__,
+			log_start_idx, log_end_idx);
+		log_start_idx = log_end_idx = 0;
+	}
+
 	if (log_end_idx >= log_start_idx)
 		length = log_end_idx - log_start_idx;
 	else
@@ -759,7 +767,7 @@ void scp_crash_log_move_to_buf(enum scp_core_id scp_id)
 			crash_message);
 		ret--;
 		while ((log_start_idx != log_end_idx) &&
-			ret <= (length + strlen(crash_message))) {
+			ret < (length + strlen(crash_message))) {
 			scp_last_logger[ret] = scp_logger_buf[log_start_idx];
 			log_start_idx++;
 			ret++;
