@@ -973,6 +973,7 @@ int ccu_cert_check(const struct firmware *fw, uint8_t *pubk, uint32_t key_size)
 	alg = crypto_alloc_shash("sha256", 0, 0);
 	if (IS_ERR(alg)) {
 		LOG_ERR("can't alloc alg sha256\n");
+		alg = NULL;
 		ret = -EINVAL;
 		goto free_req;
 	}
@@ -997,19 +998,31 @@ int ccu_cert_check(const struct firmware *fw, uint8_t *pubk, uint32_t key_size)
 	}
 
 	firmware_size = *(uint32_t *)(cert);
+	if (firmware_size > fw->size) {
+		LOG_ERR("cert firmware size %u > %zu\n", firmware_size, fw->size);
+		ret = -EINVAL;
+		goto free_req;
+	}
 	sdesc->shash.tfm = alg;
 	ret = crypto_shash_digest(&sdesc->shash, fw->data, firmware_size, hash);
+	if (ret) {
+		LOG_ERR("sha256 digest err %d\n", ret);
+		goto free_req;
+	}
 
 	memcpy(sign, cert + 0x10, block_len);
 	rsa_alg = crypto_alloc_akcipher("rsa", 0, 0);
 	if (IS_ERR(rsa_alg)) {
 		LOG_ERR("can't alloc alg %ld\n", PTR_ERR(rsa_alg));
+		ret = PTR_ERR(rsa_alg);
+		rsa_alg = NULL;
 		goto free_req;
 	}
 
 	req = akcipher_request_alloc(rsa_alg, GFP_KERNEL);
 	if (!req) {
 		LOG_ERR("can't request alg rsa\n");
+		ret = -ENOMEM;
 		goto free_req;
 	}
 
@@ -1063,6 +1076,8 @@ free_req:
 		akcipher_request_free(req);
 	if (alg)
 		crypto_free_shash(alg);
+	kfree(sign);
+	kfree(digest);
 	kfree(sdesc);
 	LOG_DBG_MUST("%s-\n", __func__);
 	return ret;
