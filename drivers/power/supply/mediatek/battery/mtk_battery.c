@@ -5066,6 +5066,7 @@ static int __init battery_probe(struct platform_device *dev)
 	if (IS_ERR(battery_main.psy)) {
 		bm_err("[BAT_probe] power_supply_register Battery Fail !!\n");
 		ret = PTR_ERR(battery_main.psy);
+		__pm_relax(&battery_lock);
 		return ret;
 	}
 	bm_err("[BAT_probe] power_supply_register Battery Success !!\n");
