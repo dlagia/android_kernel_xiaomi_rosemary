@@ -1307,7 +1307,7 @@ LONG WMT_unlocked_ioctl(struct file *filp, UINT32 cmd, ULONG arg)
 				if (pBuf[i] == '/') {
 					k = 0;
 					j++;
-				} else if (isascii(pBuf[i]) && k <= 10) {
+				} else if (isascii(pBuf[i]) && k < 10) {
 					Buffer[j][k] = pBuf[i];
 					k++;
 				}
