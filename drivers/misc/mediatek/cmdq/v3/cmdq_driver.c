@@ -577,6 +577,7 @@ static long cmdq_driver_process_command_request(
 	pCommand->regValue.count = pCommand->regRequest.count;
 	if (CMDQ_U32_PTR(pCommand->regValue.regValues) == NULL) {
 		kfree(CMDQ_U32_PTR(pCommand->regRequest.regAddresses));
+		cmdq_driver_destroy_secure_medadata(pCommand);
 		return -ENOMEM;
 	}
 
@@ -782,6 +783,7 @@ s32 cmdq_driver_ioctl_async_job_exec(struct file *pf,
 	status = cmdq_driver_create_secure_medadata(&job.command);
 	if (status != 0) {
 		CMDQ_ERR("create secure meta fail:%d\n", status);
+		kfree(CMDQ_U32_PTR(job.command.regRequest.regAddresses));
 		return status;
 	}
 
@@ -791,7 +793,9 @@ s32 cmdq_driver_ioctl_async_job_exec(struct file *pf,
 			(void *)CMDQ_U32_PTR(&job.command.prop_addr));
 
 	if (status < 0) {
-		CMDQ_ERR("copy prop_addr failed, err=status\n");
+		CMDQ_ERR("copy prop_addr failed, err=%d\n", status);
+		kfree(CMDQ_U32_PTR(job.command.regRequest.regAddresses));
+		cmdq_driver_destroy_secure_medadata(&job.command);
 		return status;
 	}
 
@@ -811,6 +815,8 @@ s32 cmdq_driver_ioctl_async_job_exec(struct file *pf,
 			cmdq_task_destroy(handle);
 		}
 
+		kfree(CMDQ_U32_PTR(job.command.regRequest.regAddresses));
+		cmdq_driver_destroy_secure_medadata(&job.command);
 		return status;
 	}
 
@@ -893,7 +899,7 @@ s32 cmdq_driver_ioctl_async_job_wait_and_close(unsigned long param)
 	 */
 	userRegValue = CMDQ_U32_PTR(jobResult.regValue.regValues);
 	jobResult.regValue.regValues = (cmdqU32Ptr_t)(unsigned long)(
-		kzalloc(handle->reg_count + sizeof(u32), GFP_KERNEL));
+		kcalloc(handle->reg_count + 1, sizeof(u32), GFP_KERNEL));
 	jobResult.regValue.count = handle->reg_count;
 	if (CMDQ_U32_PTR(jobResult.regValue.regValues) == NULL) {
 		CMDQ_ERR("no reg value buffer\n");
