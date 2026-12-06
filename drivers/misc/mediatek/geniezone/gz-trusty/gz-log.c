@@ -687,7 +687,7 @@ static ssize_t gz_trace_on_write(struct file *filp, const char __user *ubuf,
 	struct gz_log_state *gls = s->private;
 	char buf[2];
 
-	if (cnt > sizeof(buf))
+	if (cnt == 0 || cnt > sizeof(buf))
 		return -EINVAL;
 
 	if (copy_from_user(buf, ubuf, cnt))
