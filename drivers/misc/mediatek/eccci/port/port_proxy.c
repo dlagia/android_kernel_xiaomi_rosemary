@@ -1808,15 +1808,15 @@ static ssize_t ccci_lp_mem_read(struct file *file, char __user *buf,
 
 		user_start_addr = ccci_user_region->base_ap_view_vir;
 		proc_size = ccci_user_region->size;
-		if (proc_user->left_len)
-			read_len = size > proc_user->left_len ?
-					proc_user->left_len : size;
-		else
-			read_len = size > proc_size ? proc_size : size;
 		proc_user->curr_addr = proc_user->curr_addr ?
 				proc_user->curr_addr : user_start_addr;
 
 		if (proc_user->curr_addr < user_start_addr + proc_size) {
+			/* clamp to what is left until the end of the region */
+			proc_user->left_len = (int)(user_start_addr + proc_size -
+				proc_user->curr_addr);
+			read_len = size > proc_user->left_len ?
+					proc_user->left_len : size;
 			CCCI_ERROR_LOG(-1, TAG, "copy to user\n");
 			if (copy_to_user(buf, proc_user->curr_addr, read_len)) {
 				CCCI_ERROR_LOG(-1, TAG,
@@ -1825,7 +1825,7 @@ static ssize_t ccci_lp_mem_read(struct file *file, char __user *buf,
 				return -EFAULT;
 			}
 			proc_user->curr_addr = proc_user->curr_addr + read_len;
-			proc_user->left_len = proc_size - read_len;
+			proc_user->left_len -= read_len;
 		} else {
 			proc_user->busy = 0;
 			return 0;
