@@ -984,10 +984,8 @@ static long __frame_queue_config(unsigned long arg)
 	struct frame_queue_t *frame_node;
 
 	frame_node = frame_queue_node_create();
-	if (IS_ERR_OR_NULL(frame_node)) {
-		ret_val = ERR_PTR(-ENOMEM);
-		goto Error;
-	}
+	if (IS_ERR_OR_NULL(frame_node))
+		return -ENOMEM;
 
 	/* this is initialized correctly when get node from framequeue list */
 	cfg = &frame_node->frame_cfg;
@@ -1007,7 +1005,8 @@ static long __frame_queue_config(unsigned long arg)
 	head = get_frame_queue_head(cfg->session_id);
 	if (!head) {
 		disp_aee_print("error to get frame queue!!\n");
-		return -EINVAL;
+		ret_val = ERR_PTR(-EINVAL);
+		goto Error;
 	}
 
 	s_info = disp_get_session_sync_info_for_debug(cfg->session_id);
