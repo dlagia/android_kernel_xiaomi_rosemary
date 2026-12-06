@@ -428,6 +428,8 @@ static long AF_Ioctl(struct file *a_pstFile, unsigned int a_u4Command,
 			(__user struct stAF_MotorName *)a_u4Param;
 			struct stAF_MotorName MotorFileName;
 
+			/* GetFileName fills at most AF_MOTOR_NAME bytes */
+			memset(&MotorFileName, 0, sizeof(MotorFileName));
 			pstAF_CurDrv->pAF_GetFileName(
 					MotorFileName.uMotorName);
 			i4RetValue = 1;
