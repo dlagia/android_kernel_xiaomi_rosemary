@@ -116,11 +116,13 @@ static int mdp_limit_release(struct inode *pInode, struct file *pFile)
 	/* scan through tasks that created by
 	 * this file node and release them
 	 */
+	mdp_ioctl_free_job_by_node(pNode);
 	cmdq_mdp_release_task_by_file_node((void *)pNode);
 
 	kfree(pFile->private_data);
 	pFile->private_data = NULL;
 
+	mdp_ioctl_free_readback_slots_by_node(pFile);
 	cmdq_free_write_addr_by_node(CMDQ_CLT_MDP, pFile);
 
 	CMDQ_LOG("CMDQ driver release end\n");
@@ -1302,7 +1304,6 @@ done:
 
 void mdp_ioctl_free_job_by_node(void *node)
 {
-	uint32_t i;
 	struct mdp_job_mapping *mapping_job = NULL, *tmp = NULL;
 
 	/* verify job handle */
@@ -1316,8 +1317,7 @@ void mdp_ioctl_free_job_by_node(void *node)
 			__func__, mapping_job->job);
 
 		list_del(&mapping_job->list_entry);
-		for (i = 0; i < mapping_job->handle_count; i++)
-			mdp_ion_free_handle(mapping_job->handles[i]);
+		mdp_job_release_res(mapping_job->job, mapping_job);
 		kfree(mapping_job);
 	}
 	mutex_unlock(&mdp_job_mapping_list_mutex);
