@@ -307,9 +307,14 @@ int isee_shm_get_fd(struct tee_shm *shm)
 	if (!(shm->flags & TEE_SHM_DMA_BUF))
 		return -EINVAL;
 
+	/*
+	 * Take the reference before the fd is installed: once installed,
+	 * user space may close it at any time and drop the last reference.
+	 */
+	get_dma_buf(shm->dmabuf);
 	fd = dma_buf_fd(shm->dmabuf, O_CLOEXEC);
-	if (fd >= 0)
-		get_dma_buf(shm->dmabuf);
+	if (fd < 0)
+		dma_buf_put(shm->dmabuf);
 	return fd;
 }
 
@@ -438,8 +443,10 @@ struct tee_shm *isee_shm_get_from_id(struct tee_context *ctx, int id)
 	shm = idr_find(&teedev->idr, id);
 	if (!shm || shm->ctx != ctx)
 		shm = ERR_PTR(-EINVAL);
-	else if (shm->flags & TEE_SHM_DMA_BUF)
-		get_dma_buf(shm->dmabuf);
+	else if ((shm->flags & TEE_SHM_DMA_BUF) &&
+		 !atomic_long_inc_not_zero(&shm->dmabuf->file->f_count))
+		/* last reference already dropped, release is pending */
+		shm = ERR_PTR(-EINVAL);
 	mutex_unlock(&teedev->mutex);
 	return shm;
 }
