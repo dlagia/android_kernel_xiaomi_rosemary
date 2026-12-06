@@ -323,6 +323,7 @@ static int disp_gamma_set_lut
 		} else {
 			GAMMA_ERR("invalid ID = %d\n", id);
 			ret = -EFAULT;
+			kfree(gamma_lut);
 		}
 	}
 
