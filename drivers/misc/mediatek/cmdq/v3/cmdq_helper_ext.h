@@ -792,6 +792,7 @@ u32 cmdq_event_get_table_size(void);
 /* CMDQ core feature functions */
 
 bool cmdq_core_check_user_valid(void *src, u32 size);
+bool cmdq_core_check_user_reg_addr(u32 pa);
 bool cmdq_core_check_pkt_valid(struct cmdq_pkt *pkt);
 
 void cmdq_core_deinit_group_cb(void);

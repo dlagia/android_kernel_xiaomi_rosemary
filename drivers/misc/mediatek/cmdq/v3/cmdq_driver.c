@@ -232,6 +232,7 @@ static int cmdq_driver_create_reg_address_buffer(
 	int status = 0;
 	u32 totalRegCount = 0;
 	u32 *regAddrBuf = NULL;
+	u32 i;
 
 	u32 *kernelRegAddr = NULL;
 	u32 kernelRegCount = 0;
@@ -276,6 +277,16 @@ static int cmdq_driver_create_reg_address_buffer(
 			     userRegCount * sizeof(u32))) {
 				kfree(regAddrBuf);
 				return -EFAULT;
+			}
+
+			for (i = 0; i < userRegCount; i++) {
+				if (!cmdq_core_check_user_reg_addr(
+					regAddrBuf[i])) {
+					CMDQ_ERR("invalid reg addr:%#x\n",
+						regAddrBuf[i]);
+					kfree(regAddrBuf);
+					return -EINVAL;
+				}
 			}
 		}
 

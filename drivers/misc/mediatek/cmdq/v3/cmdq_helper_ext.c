@@ -268,6 +268,37 @@ bool cmdq_core_check_user_valid(void *src, u32 size)
 }
 EXPORT_SYMBOL(cmdq_core_check_user_valid);
 
+/* Validate instructions after they were copied into the kernel buffer.
+ * Checking the user buffer and copying it separately lets another thread
+ * swap the instructions in between (double fetch).
+ */
+static bool cmdq_core_check_copied_instr_valid(const void *buf, u32 size)
+{
+	const u64 *va = buf;
+	u32 i;
+
+	if (size % CMDQ_INST_SIZE)
+		return false;
+
+	for (i = 0; i < size / CMDQ_INST_SIZE; i++)
+		if (unlikely(!cmdq_core_check_instr_valid(va[i])))
+			return false;
+
+	return true;
+}
+
+/* Register backup requested by user space: allow register space below
+ * DRAM, or buffers handed out by CMDQ_IOCTL_ALLOC_WRITE_ADDRESS.
+ */
+bool cmdq_core_check_user_reg_addr(u32 pa)
+{
+	if (pa < memblock_start_of_DRAM())
+		return true;
+
+	return cmdq_core_check_dma_addr_valid(pa);
+}
+EXPORT_SYMBOL(cmdq_core_check_user_reg_addr);
+
 static void cmdq_core_config_prefetch_gsize(void)
 {
 	u32 i = 0, prefetch_gsize = 0, total_size = 0;
@@ -4491,6 +4522,9 @@ static s32 cmdq_pkt_copy_buffer(void *dst, void *src, const u32 size,
 				"CRDISPATCH_KEY:CMDQ Fail to copy from user 0x%p, size:%d\n",
 				src, size);
 			status = -ENOMEM;
+		} else if (!cmdq_core_check_copied_instr_valid(dst, size)) {
+			CMDQ_ERR("invalid user instruction size:%u\n", size);
+			status = -EFAULT;
 		}
 	}
 

@@ -1377,6 +1377,13 @@ s32 cmdq_mdp_flush_async(struct cmdqCommandStruct *desc, bool user_space,
 	u32 copy_size;
 	const u64 inorder_mask = 1ll << CMDQ_ENG_INORDER;
 
+	if (desc->blockSize < 2 * CMDQ_INST_SIZE ||
+		desc->blockSize % CMDQ_INST_SIZE) {
+		CMDQ_ERR("%s invalid block size:%u\n", __func__,
+			desc->blockSize);
+		return -EINVAL;
+	}
+
 	CMDQ_TRACE_FORCE_BEGIN("%s\n", __func__);
 
 	cmdq_task_create(desc->scenario, &handle);
@@ -1425,9 +1432,9 @@ s32 cmdq_mdp_flush_async(struct cmdqCommandStruct *desc, bool user_space,
 		}
 	}
 
-	if (user_space && !cmdq_core_check_user_valid(
-		(void *)(unsigned long)desc->pVABase, copy_size))
-		return -EFAULT;
+	/* user instructions are validated on the kernel copy in
+	 * cmdq_pkt_copy_cmd(), including the trailing EOC and JUMP
+	 */
 
 	if (desc->regRequest.count &&
 			desc->regRequest.count <= CMDQ_MAX_DUMP_REG_COUNT &&
