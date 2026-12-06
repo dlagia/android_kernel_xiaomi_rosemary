@@ -2080,7 +2080,8 @@ static ssize_t fts_test_store(
     input_dev = ts_data->input_dev;
     memset(fwname, 0, sizeof(fwname));
     snprintf(fwname, FILE_NAME_LENGTH, "%s", buf);
-    fwname[count - 1] = '\0';
+    if (count > 0 && count <= FILE_NAME_LENGTH)
+        fwname[count - 1] = '\0';
     FTS_TEST_DBG("fwname:%s.", fwname);
 
     mutex_lock(&input_dev->mutex);
