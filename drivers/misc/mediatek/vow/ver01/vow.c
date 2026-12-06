@@ -1087,6 +1087,8 @@ static bool vow_service_SetVBufAddr(unsigned long arg)
 	}
 	vowserv.voicedata_kernel_ptr = vmalloc(VOW_VBUF_LENGTH);
 	mutex_unlock(&vow_vmalloc_lock);
+	if (vowserv.voicedata_kernel_ptr == NULL)
+		return false;
 	return true;
 }
 
@@ -1182,6 +1184,12 @@ static int vow_service_ReadVoiceData_Internal(unsigned int buf_offset,
 					      unsigned int buf_length)
 {
 	int stop_condition = 0;
+
+	/* VOW_SET_APREG_INFO not done yet or its vmalloc failed */
+	if (vowserv.voicedata_kernel_ptr == NULL) {
+		VOWDRV_DEBUG("%s(), no voice data buffer\n", __func__);
+		return 1;
+	}
 
 	if (buf_length != 0) {
 		if ((vowserv.voicedata_idx + (buf_length >> 1))
