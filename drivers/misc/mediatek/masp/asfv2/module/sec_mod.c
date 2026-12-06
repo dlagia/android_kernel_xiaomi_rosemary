@@ -150,7 +150,7 @@ static const struct file_operations sec_proc_rid_fops = {
 	.open = sec_proc_rid_open,
 	.read = seq_read,
 	.llseek = seq_lseek,
-	.release = seq_release,
+	.release = single_release,
 };
 
 

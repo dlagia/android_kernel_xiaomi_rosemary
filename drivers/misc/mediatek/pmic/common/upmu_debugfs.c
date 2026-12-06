@@ -239,6 +239,7 @@ static int proc_cmp_register_open(struct inode *inode, struct file *file)
 
 static const struct file_operations pmic_cmp_register_proc_fops = {
 	.open = proc_cmp_register_open,
+	.release = single_release,
 	.read = seq_read,
 };
 
@@ -261,6 +262,7 @@ static int proc_dump_register_open(struct inode *inode, struct file *file)
 
 static const struct file_operations pmic_dump_register_proc_fops = {
 	.open = proc_dump_register_open,
+	.release = single_release,
 	.read = seq_read,
 };
 

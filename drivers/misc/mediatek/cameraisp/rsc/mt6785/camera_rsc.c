@@ -3249,6 +3249,7 @@ static int proc_rsc_dump_open(struct inode *inode, struct file *file)
 static const struct file_operations rsc_dump_proc_fops = {
 	.owner = THIS_MODULE,
 	.open = proc_rsc_dump_open,
+	.release = single_release,
 	.read = seq_read,
 };
 
@@ -3399,6 +3400,7 @@ static int proc_rsc_reg_open(struct inode *inode, struct file *file)
 static const struct file_operations rsc_reg_proc_fops = {
 	.owner = THIS_MODULE,
 	.open = proc_rsc_reg_open,
+	.release = single_release,
 	.read = seq_read,
 	.write = rsc_reg_write,
 };

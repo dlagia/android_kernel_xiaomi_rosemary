@@ -4759,6 +4759,7 @@ static int proc_dpe_dump_open(struct inode *inode, struct file *file)
 static const struct file_operations dpe_dump_proc_fops = {
 	.owner = THIS_MODULE,
 	.open = proc_dpe_dump_open,
+	.release = single_release,
 	.read = seq_read,
 };
 
@@ -4903,6 +4904,7 @@ static int proc_dpe_reg_open(struct inode *inode, struct file *file)
 static const struct file_operations dpe_reg_proc_fops = {
 	.owner = THIS_MODULE,
 	.open = proc_dpe_reg_open,
+	.release = single_release,
 	.read = seq_read,
 	.write = dpe_reg_write,
 };

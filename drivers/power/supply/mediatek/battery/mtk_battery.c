@@ -1856,6 +1856,7 @@ static int proc_dump_log_open(struct inode *inode, struct file *file)
 
 static const struct file_operations battery_dump_log_proc_fops = {
 	.open = proc_dump_log_open,
+	.release = single_release,
 	.read = seq_read,
 	.llseek	= seq_lseek,
 	.write = proc_write,

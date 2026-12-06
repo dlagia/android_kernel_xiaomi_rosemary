@@ -758,6 +758,7 @@ static int proc_utilization_open(struct inode *inode, struct file *file)
 
 static const struct file_operations pmic_debug_proc_fops = {
 	.open = proc_utilization_open,
+	.release = single_release,
 	.read = seq_read,
 };
 

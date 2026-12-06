@@ -1274,7 +1274,7 @@ static const struct file_operations mtk_btag_mictx_sub_fops = {
 	.open		= mtk_btag_mictx_sub_open,
 	.read		= seq_read,
 	.llseek		= seq_lseek,
-	.release	= seq_release,
+	.release	= single_release,
 	.write		= mtk_btag_mictx_sub_write,
 };
 

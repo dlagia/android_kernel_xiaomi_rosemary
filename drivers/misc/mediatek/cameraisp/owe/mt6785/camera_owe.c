@@ -3718,6 +3718,7 @@ static int proc_owe_dump_open(struct inode *inode, struct file *file)
 static const struct file_operations owe_dump_proc_fops = {
 	.owner = THIS_MODULE,
 	.open = proc_owe_dump_open,
+	.release = single_release,
 	.read = seq_read,
 };
 
@@ -3865,6 +3866,7 @@ static int proc_owe_reg_open(struct inode *inode, struct file *file)
 static const struct file_operations owe_reg_proc_fops = {
 	.owner = THIS_MODULE,
 	.open = proc_owe_reg_open,
+	.release = single_release,
 	.read = seq_read,
 	.write = owe_reg_write,
 };

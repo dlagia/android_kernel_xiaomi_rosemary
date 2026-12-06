@@ -569,6 +569,7 @@ sys_timer_dbgfs_debug_open(struct inode *inode, struct file *file)
 
 static const struct file_operations sys_timer_dbgfs_debug_fops = {
 	.open		= sys_timer_dbgfs_debug_open,
+	.release = single_release,
 	.read		= seq_read,
 	.write		= sys_timer_dbgfs_debug_write,
 };
