@@ -21,6 +21,7 @@
 #include <linux/uaccess.h>
 #include <linux/spinlock.h>
 #include <linux/slab.h>
+#include <linux/string.h>
 #include <linux/stat.h>
 #include <linux/init.h>
 #include <linux/platform_device.h>
@@ -473,15 +474,28 @@ static ssize_t device_read(struct file *fp, char __user *buff,
  *
  * @return number of bytes actually written
  */
-static ssize_t device_write(struct file *fp, const char *buff,
+static ssize_t device_write(struct file *fp, const char __user *buff,
     size_t length, loff_t *ppos)
 {
     ssize_t ret_val;
+    char *kbuf;
 
     ret_val = 0;
-    if ((buff != NULL) && (length != 0))
+    if ((buff != NULL) && (length != 0)) {
+        /* elliptic_data_io_write() memcpy()s its input, so the user
+         * buffer must be copied into the kernel first
+         */
+        if (length > ELLIPTIC_MSG_BUF_SIZE)
+            return 0;
+
+        kbuf = memdup_user(buff, length);
+        if (IS_ERR(kbuf))
+            return PTR_ERR(kbuf);
+
         ret_val = elliptic_data_io_write(ELLIPTIC_ULTRASOUND_SET_PARAMS,
-            buff, length);
+            kbuf, length);
+        kfree(kbuf);
+    }
 
     return ret_val >= 0 ? (ssize_t)length : 0;
 }
