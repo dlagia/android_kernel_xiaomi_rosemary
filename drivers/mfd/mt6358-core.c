@@ -214,6 +214,7 @@ static irqreturn_t mt6358_irq_handler(int irq, void *data)
 	if (ret) {
 		dev_notice(chip->dev, "Can't read TOP_INT_STATUS ret=%d\n",
 			ret);
+		pm_relax(chip->dev);
 		return IRQ_NONE;
 	}
 	for (i = 0; i < chip->num_sps; i++) {
