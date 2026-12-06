@@ -241,7 +241,10 @@ INT32 mtk_wcn_consys_gps_emi_init(void)
 			CONSYS_REG_READ(conn_reg.topckgen_base + CONSYS_EMI_MAPPING_OFFSET));
 		#endif
 		#if EMI_MPU_PROTECTION_IS_READY
-		pGpsEmibaseaddr = ioremap(gGpsEmiPhyBase, GPS_EMI_MPU_SIZE);
+		/* ioctl may run on every GPS start, map only once */
+		if (!pGpsEmibaseaddr)
+			pGpsEmibaseaddr = ioremap(gGpsEmiPhyBase,
+				GPS_EMI_MPU_SIZE);
 		#endif
 		iRet = 1;
 		#if 0
