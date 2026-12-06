@@ -197,10 +197,14 @@ static void aw8622_wavefrom_data_load(const struct firmware *cont, void *context
 		return;
 	}
 
-	p_waveform_data = &haptic->p_waveform_data[haptic->cur_load_idx];
-	if (p_waveform_data == NULL) {
-		pr_err("%s: p_waveform_data cat't used \n", __func__);
+	if (cont->size <= WAVEFORM_DATA_OFFSET) {
+		pr_err("%s: waveform file too short %zu\n", __func__,
+			cont->size);
+		release_firmware(cont);
+		return;
 	}
+
+	p_waveform_data = &haptic->p_waveform_data[haptic->cur_load_idx];
 	pr_info("%s: loaded %s - size: %zu\n", __func__,
 		aw8622_waveform_file_name[haptic->cur_load_idx + haptic->load_idx_offset], cont ? cont->size : 0);
 
@@ -929,6 +933,12 @@ static ssize_t aw8622_load_wavefile_ctrl_store(struct device *dev,
 		return rc;
 
 	pr_info("%s: load_idx_offset=%d\n", __FUNCTION__, val);
+	/* offset indexes aw8622_waveform_file_name[] and is used as is when
+	 * aw8622_f0_info.bin is missing; accept only the LOW/MID/HIGH sets
+	 */
+	if (val % NUMS_WAVEFORM_USED ||
+	    val / NUMS_WAVEFORM_USED > HIGH_F0_LOAD_WAVEFORM_OFFSET)
+		return -EINVAL;
 	haptic->load_idx_offset = val;
 
 	schedule_delayed_work(&haptic->load_waveform_work, 0); //delay 10s	
