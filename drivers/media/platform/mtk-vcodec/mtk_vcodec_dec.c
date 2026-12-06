@@ -2004,6 +2004,7 @@ static int vb2ops_vdec_buf_prepare(struct vb2_buffer *vb)
 					__func__,
 					mtkbuf->frame_buffer.dma_general_buf);
 
+				mtkbuf->frame_buffer.dma_general_buf = 0;
 				mtk_vdec_queue_error_event(ctx);
 				return -EINVAL;
 			}
@@ -2011,11 +2012,19 @@ static int vb2ops_vdec_buf_prepare(struct vb2_buffer *vb)
 			buf_att = dma_buf_attach(
 				mtkbuf->frame_buffer.dma_general_buf,
 				&ctx->dev->plat_dev->dev);
+			if (IS_ERR(buf_att)) {
+				mtk_v4l2_err("dma_buf_attach fail %p.\n", buf_att);
+				dma_buf_put(mtkbuf->frame_buffer.dma_general_buf);
+				mtkbuf->frame_buffer.dma_general_buf = 0;
+				return -EINVAL;
+			}
 			sgt = dma_buf_map_attachment(buf_att, DMA_TO_DEVICE);
 			if (IS_ERR_OR_NULL(sgt)) {
 				mtk_v4l2_err("dma_buf_map_attachment fail %p.\n", sgt);
 				dma_buf_detach(mtkbuf->frame_buffer.dma_general_buf,
 					buf_att);
+				dma_buf_put(mtkbuf->frame_buffer.dma_general_buf);
+				mtkbuf->frame_buffer.dma_general_buf = 0;
 				return -EINVAL;
 			}
 			mtkbuf->frame_buffer.dma_general_addr =
