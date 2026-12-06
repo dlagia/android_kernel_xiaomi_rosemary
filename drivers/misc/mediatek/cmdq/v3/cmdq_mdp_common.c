@@ -1173,6 +1173,9 @@ s32 cmdq_mdp_handle_create(struct cmdqRecStruct **handle_out)
 	handle->pkt->cur_pool.cnt = mdp_pool.cnt;
 	handle->pkt->cur_pool.limit = mdp_pool.limit;
 
+	/* readback slot ids use -1 as empty entry */
+	memset(handle->slot_ids, -1, sizeof(handle->slot_ids));
+
 	/* assign handle for mdp */
 	*handle_out = handle;
 

@@ -518,6 +518,8 @@ static s32 translate_user_job(struct mdp_submit *user_job,
 			}
 			mutex_unlock(&rb_slot_list_mutex);
 		}
+		if (status < 0)
+			break;
 		remain_count -= copy_count;
 		cur_src += copy_size;
 	}
@@ -547,6 +549,8 @@ static s32 cmdq_mdp_handle_setup(struct mdp_submit *user_job,
 	if (user_job->prop_size && user_job->prop_addr &&
 		user_job->prop_size < CMDQ_MAX_USER_PROP_SIZE) {
 		handle->prop_addr = kzalloc(iprop_size, GFP_KERNEL);
+		if (!handle->prop_addr)
+			return -ENOMEM;
 		handle->prop_size = iprop_size;
 		if (copy_from_user(handle->prop_addr,
 				CMDQ_U32_PTR(user_job->prop_addr),
@@ -701,6 +705,30 @@ static int mdp_implement_read_v1(struct mdp_submit *user_job,
 
 #define CMDQ_MAX_META_COUNT 0x100000
 
+/* drop readback slot references and ion handles taken by a job */
+static void mdp_job_release_res(struct cmdqRecStruct *handle,
+	struct mdp_job_mapping *mapping_job)
+{
+	u32 i;
+
+	mutex_lock(&rb_slot_list_mutex);
+	for (i = 0; i < ARRAY_SIZE(handle->slot_ids); i++) {
+		if (handle->slot_ids[i] < 0 ||
+			handle->slot_ids[i] >= MAX_RB_SLOT_NUM)
+			continue;
+		if (rb_slot[handle->slot_ids[i]].ref_cnt)
+			rb_slot[handle->slot_ids[i]].ref_cnt--;
+		CMDQ_MSG("slot id %d, count-- > %d\n", handle->slot_ids[i],
+			rb_slot[handle->slot_ids[i]].ref_cnt);
+		handle->slot_ids[i] = -1;
+	}
+	mutex_unlock(&rb_slot_list_mutex);
+
+	for (i = 0; i < mapping_job->handle_count; i++)
+		mdp_ion_free_handle(mapping_job->handles[i]);
+	mapping_job->handle_count = 0;
+}
+
 s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 {
 	struct mdp_submit user_job = {0};
@@ -803,6 +831,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 
 	if (status < 0) {
 		CMDQ_ERR("%s translate fail:%d\n", __func__, status);
+		mdp_job_release_res(handle, mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		kfree(cmd_buf.va_base);
@@ -812,6 +841,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 	status = mdp_implement_read_v1(&user_job, handle, &cmd_buf);
 	if (status < 0) {
 		CMDQ_ERR("%s read_v1 fail:%d\n", __func__, status);
+		mdp_job_release_res(handle, mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		kfree(cmd_buf.va_base);
@@ -819,6 +849,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 	}
 
 	if (cmdq_handle_flush_cmd_buf(handle, &cmd_buf)) {
+		mdp_job_release_res(handle, mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		kfree(cmd_buf.va_base);
@@ -837,6 +868,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 		if (handle->thread != CMDQ_INVALID_THREAD)
 			cmdq_mdp_unlock_thread(handle);
 #endif
+		mdp_job_release_res(handle, mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		goto done;
@@ -905,7 +937,7 @@ s32 mdp_ioctl_async_wait(unsigned long param)
 	struct mdp_wait job_result;
 	struct cmdqRecStruct *handle = NULL;
 	/* backup value after task release */
-	s32 status, i;
+	s32 status;
 	u64 exec_cost = sched_clock();
 	struct mdp_job_mapping *mapping_job = NULL, *tmp = NULL;
 
@@ -971,24 +1003,14 @@ s32 mdp_ioctl_async_wait(unsigned long param)
 
 		/* copy read result to user space */
 		status = mdp_process_read_request(&job_result.read_result);
-		mutex_lock(&rb_slot_list_mutex);
-		/* reference count for slot */
-		for (i = 0; i < ARRAY_SIZE(handle->slot_ids); i++) {
-			if (handle->slot_ids[i] != -1) {
-				rb_slot[handle->slot_ids[i]].ref_cnt--;
-				CMDQ_MSG("slot id %d, count-- by read > %d\n", handle->slot_ids[i],
-					rb_slot[handle->slot_ids[i]].ref_cnt);
-			}
-		}
-		mutex_unlock(&rb_slot_list_mutex);
 	} while (0);
 	exec_cost = div_u64(sched_clock() - exec_cost, 1000);
 	if (exec_cost > 150000)
 		CMDQ_LOG("[warn]job wait and close cost:%lluus handle:0x%p\n",
 			exec_cost, handle);
 
-	for (i = 0; i < mapping_job->handle_count; i++)
-		mdp_ion_free_handle(mapping_job->handles[i]);
+	/* release slot reference and ion handles on every path */
+	mdp_job_release_res(handle, mapping_job);
 
 	kfree(mapping_job);
 	CMDQ_SYSTRACE_BEGIN("%s destroy\n", __func__);
@@ -1052,6 +1074,7 @@ s32 mdp_ioctl_alloc_readback_slots(void *fp, unsigned long param)
 	if (rb_slot[alloc_slot_index].ref_cnt) {
 		CMDQ_ERR("%s alloc slot which is being used, slot id: %d\n",
 			__func__, alloc_slot_index);
+		cmdq_free_write_addr(paStart, CMDQ_CLT_MDP);
 		mutex_unlock(&rb_slot_list_mutex);
 		return -ENOMEM;
 	}
