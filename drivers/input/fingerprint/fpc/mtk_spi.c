@@ -316,12 +316,10 @@ static int freq_hold(int sec)
 		freq_to_set[i].min = 2301000;
 		freq_to_set[i].max = -1;
 	}
-	if (atomic_read(&boosted) == 0) {
+	if (atomic_cmpxchg(&boosted, 0, 1) == 0) {
 		pr_info( "%s for %d * 500 msec \n", __func__, sec);
 		update_userlimit_cpu_freq(CPU_KIR_FP, cluster_num, freq_to_set);
-		atomic_inc(&boosted);
-		release_timer.expires = jiffies + (HZ / 2) * sec;
-		add_timer(&release_timer);
+		mod_timer(&release_timer, jiffies + (HZ / 2) * sec);
 	}
 	schedule_work(&fp_display_work);
 	return 0;
