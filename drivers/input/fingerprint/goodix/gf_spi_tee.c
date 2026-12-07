@@ -470,8 +470,11 @@ static void gf_netlink_recv(struct sk_buff *__skb)
 
 	/* presume there is 5byte payload at leaset */
 	if (skb->len >= NLMSG_SPACE(0)) {
+		size_t len = min_t(size_t, skb->len - NLMSG_HDRLEN, sizeof(str) - 1);
+
 		nlh = nlmsg_hdr(skb);
-		memcpy(str, NLMSG_DATA(nlh), sizeof(str));
+		memcpy(str, NLMSG_DATA(nlh), len);
+		str[len] = '\0';
 		pid = nlh->nlmsg_pid;
 		gf_debug(INFO_LOG, "[%s] : pid: %d, msg: %s\n", __func__, pid, str);
 
