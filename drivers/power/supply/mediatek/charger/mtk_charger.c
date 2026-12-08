@@ -1517,7 +1517,7 @@ void mtk_charger_get_atm_mode(struct charger_manager *info)
 			goto end;
 
 		size = ptr_e - (ptr + strlen(keyword));
-		if (size <= 0)
+		if (size <= 0 || size >= sizeof(atm_str))
 			goto end;
 		strncpy(atm_str, ptr + strlen(keyword), size);
 		atm_str[size] = '\0';
