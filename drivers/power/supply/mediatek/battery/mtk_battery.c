@@ -4437,7 +4437,7 @@ static ssize_t store_BAT_HEALTH(
 	struct device *dev, struct device_attribute *attr,
 	const char *buf, size_t size)
 {
-	char copy_str[7], buf_str[350];
+	char copy_str[7], buf_str[351];
 	char *s = buf_str, *pch;
 	/* char *ori = buf_str; */
 	int chr_size = 0;
@@ -4461,6 +4461,7 @@ static ssize_t store_BAT_HEALTH(
 	}
 
 	strncpy(buf_str, buf, size);
+	buf_str[size] = '\0';
 	/* bm_err("%s, copy str=%s\n", __func__, buf_str); */
 
 	if (buf != NULL && size != 0) {
@@ -4471,6 +4472,10 @@ static ssize_t store_BAT_HEALTH(
 			copy_str[6] = '\0';
 
 			chr_size = pch - s;
+			if (chr_size - (count != 0) > 6) {
+				bm_err("%s error, field too long\n", __func__);
+				return -EINVAL;
+			}
 			if (count == 0)
 				strncpy(copy_str, s, chr_size);
 			else
