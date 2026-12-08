@@ -2892,7 +2892,7 @@ static ssize_t msdc_debug_proc_write(struct file *file, const char *buf,
 		count = 255;
 	g_count = count;
 	ret = copy_from_user(cmd_buf, buf, count);
-	if (ret < 0)
+	if (ret)
 		return -1;
 	return count;
 }

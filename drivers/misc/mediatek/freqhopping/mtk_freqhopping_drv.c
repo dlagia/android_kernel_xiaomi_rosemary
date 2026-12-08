@@ -207,7 +207,7 @@ static ssize_t freqhopping_debug_proc_write(struct file *file,
 		count = 255;
 
 	ret = copy_from_user(kbuf, buffer, count);
-	if (ret < 0)
+	if (ret)
 		return -1;
 
 	kbuf[count] = '\0';
@@ -323,7 +323,7 @@ static ssize_t freqhopping_status_proc_write(struct file *file,
 		count = 255;
 
 	ret = copy_from_user(kbuf, buffer, count);
-	if (ret < 0)
+	if (ret)
 		return -1;
 
 	kbuf[count] = '\0';

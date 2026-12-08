@@ -155,7 +155,7 @@ static ssize_t wk_proc_cmd_write(struct file *file, const char *buf,
 		count = 255;
 
 	ret = copy_from_user(cmd_buf, buf, count);
-	if (ret < 0)
+	if (ret)
 		return -1;
 
 	cmd_buf[count] = '\0';
@@ -269,7 +269,7 @@ static ssize_t mrdump_proc_cmd_write(struct file *file,
 		count = 255;
 
 	ret = copy_from_user(mrdump_cmd_buf, buf, count);
-	if (ret < 0)
+	if (ret)
 		return -1;
 
 	mrdump_cmd_buf[count] = '\0';

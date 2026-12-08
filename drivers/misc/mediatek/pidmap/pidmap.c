@@ -321,7 +321,7 @@ static ssize_t mtk_pidmap_proc_write(struct file *file, const char *buf,
 
 	ret = copy_from_user(cmd, buf, count);
 
-	if (ret < 0)
+	if (ret)
 		goto err;
 
 	if (cmd[0] == '0') {

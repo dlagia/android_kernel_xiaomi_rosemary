@@ -1084,7 +1084,7 @@ static ssize_t mtk_btag_main_write(struct file *file, const char __user *ubuf,
 
 	ret = copy_from_user(cmd, ubuf, count);
 
-	if (ret < 0)
+	if (ret)
 		goto err;
 
 	if (cmd[0] == '1') {
@@ -1219,7 +1219,7 @@ static ssize_t mtk_btag_mictx_sub_write(struct file *file,
 
 	ret = copy_from_user(cmd, ubuf, count);
 
-	if (ret < 0)
+	if (ret)
 		goto err;
 
 	if (cmd[0] == '1')
