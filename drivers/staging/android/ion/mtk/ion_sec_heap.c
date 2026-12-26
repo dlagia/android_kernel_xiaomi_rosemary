@@ -384,6 +384,9 @@ static int ion_sec_heap_allocate(struct ion_heap *heap,
 
 	if (tmem_type < 0) {
 		IONMSG("invalid heap:%d\n", heap->id);
+		kfree(pbufferinfo);
+		caller_pid = 0;
+		caller_tid = 0;
 		return -EINVAL;
 	}
 	if (flags & ION_FLAG_MM_HEAP_INIT_ZERO)
@@ -459,6 +462,22 @@ static int ion_sec_heap_allocate(struct ion_heap *heap,
 	buffer->flags &= ~ION_FLAG_CACHED;
 	buffer->size = size;
 	buffer->sg_table = ion_sec_heap_map_dma(heap, buffer);
+	if (IS_ERR(buffer->sg_table)) {
+		ret = PTR_ERR(buffer->sg_table);
+#ifdef CONFIG_MTK_TRUSTED_MEMORY_SUBSYSTEM
+		trusted_mem_api_unref(tmem_type, sec_handle,
+				      (uint8_t *)heap->name, heap->id);
+#elif defined(MTK_IN_HOUSE_SEC_ION_SUPPORT)
+		KREE_UnreferenceSecurechunkmem(ion_session_handle(),
+					       sec_handle);
+#endif
+		buffer->sg_table = NULL;
+		buffer->priv_virt = NULL;
+		kfree(pbufferinfo);
+		caller_pid = 0;
+		caller_tid = 0;
+		return ret;
+	}
 #ifdef CONFIG_MTK_IOMMU_V2
 	sg_dma_address(buffer->sg_table->sgl) = (dma_addr_t)sec_handle;
 	sg_dma_len(buffer->sg_table->sgl) = size;

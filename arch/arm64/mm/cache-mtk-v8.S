@@ -13,8 +13,11 @@
 
 #include <asm/assembler.h>
 
+#include <linux/errno.h>
 #include <linux/init.h>
 #include <linux/linkage.h>
+#include <asm/alternative.h>
+#include <asm/cpufeature.h>
 #include <asm/asm-uaccess.h>
 
 	.text
@@ -288,41 +291,42 @@ ENDPROC(dis_D_inner_flush_all)
  *
  *	- start        - virtual start address of region (EL0/EL1)
  *	- size         - size in question
+ *
+ *	The range may be unmapped under us, so every access needs a fixup.
+ *	Returns 0 or -EFAULT.
  */
-
-ENTRY(__flush_dcache_user_area)
+	.macro	dcache_user_by_line, op
 	uaccess_ttbr0_enable x2, x3, x4
-	dcache_by_line_op civac, sy, x0, x1, x2, x3
+	add	x1, x1, x0
+	dcache_line_size x2, x3
+	sub	x3, x2, #1
+	bic	x0, x0, x3
+1:
+	.ifc	\op, cvac
+user_alt 9f, "dc cvac, x0", "dc civac, x0", ARM64_WORKAROUND_CLEAN_CACHE
+	.else
+USER(9f, dc	\op, x0)
+	.endif
+	add	x0, x0, x2
+	cmp	x0, x1
+	b.lo	1b
+	mov	x0, #0
+2:
+	dsb	sy
 	uaccess_ttbr0_disable x1, x2
 	ret
+9:
+	mov	x0, #-EFAULT
+	b	2b
+	.endm
+
+/* invalidate always cleaned as well, user space must not discard data */
+ENTRY(__flush_dcache_user_area)
+ENTRY(__inval_dcache_user_area)
+	dcache_user_by_line civac
+ENDPROC(__inval_dcache_user_area)
 ENDPROC(__flush_dcache_user_area)
 
 ENTRY(__clean_dcache_user_area)
-	uaccess_ttbr0_enable x2, x3, x4
-	dcache_by_line_op cvac, sy, x0, x1, x2, x3
-	uaccess_ttbr0_disable x1, x2
-	ret
+	dcache_user_by_line cvac
 ENDPROC(__clean_dcache_user_area)
-
-ENTRY(__inval_dcache_user_area)
-	add     x1, x1, x0
-	uaccess_ttbr0_enable x2, x3, x4
-	dcache_line_size x2, x3
-	sub     x3, x2, #1
-	tst     x1, x3                          // end cache line aligned?
-	bic     x1, x1, x3
-	b.eq    1f
-	dc      civac, x1                       // clean & invalidate D / U line
-1:      tst     x0, x3                          // start cache line aligned?
-	bic     x0, x0, x3
-	b.eq    2f
-	dc      civac, x0                       // clean & invalidate D / U line
-	b       3f
-2:      dc      civac, x0                        // invalidate D / U line
-3:      add     x0, x0, x2
-	cmp     x0, x1
-	b.lo    2b
-	dsb     sy
-	uaccess_ttbr0_disable x1, x2
-	ret
-ENDPROC(__inval_dcache_user_area)

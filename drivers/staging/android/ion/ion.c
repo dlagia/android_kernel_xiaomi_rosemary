@@ -1745,10 +1745,10 @@ static void ion_dma_buf_release(struct dma_buf *dmabuf)
 {
 	struct ion_buffer *buffer = dmabuf->priv;
 
-	ion_buffer_put(buffer);
 	mutex_lock(&dmabuf_list.lock);
 	list_del(&dmabuf->node);
 	mutex_unlock(&dmabuf_list.lock);
+	ion_buffer_put(buffer);
 }
 
 static void *ion_dma_buf_kmap(struct dma_buf *dmabuf, unsigned long offset)
@@ -2763,18 +2763,12 @@ struct ion_buffer *ion_drv_file_to_buffer(struct file *file)
 {
 	struct dma_buf *dmabuf;
 	struct ion_buffer *buffer = NULL;
-	const char *pathname = NULL;
 
 	if (!file)
 		goto file2buf_exit;
-	if (!(file->f_path.dentry))
-		goto file2buf_exit;
 
-	pathname = file->f_path.dentry->d_name.name;
-	if (!pathname)
-		goto file2buf_exit;
-
-	if (strstr(pathname, "dmabuf")) {
+	/* a file name proves nothing, any filesystem can use "dmabuf" */
+	if (is_dma_buf_file(file)) {
 		dmabuf = file->private_data;
 		if (!dmabuf) {
 			IONMSG("%s warnning, dmabuf is NULL\n", __func__);

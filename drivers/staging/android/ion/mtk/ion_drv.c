@@ -166,16 +166,11 @@ static void __ion_cache_mmp_end(enum ION_CACHE_SYNC_TYPE sync_type,
  */
 static int vma_is_ion_node(struct vm_area_struct *vma)
 {
-	struct dma_buf *dmabuf;
-
 	if (unlikely(!vma))
 		return 0;
 
-	dmabuf = vma->vm_private_data;
-
-	if (dmabuf && dmabuf->exp_name)
-		return !strcmp(dmabuf->exp_name, "ion");
-	return 0;
+	/* vm_private_data belongs to whoever created the vma, do not guess */
+	return !IS_ERR(ion_drv_file_to_buffer(vma->vm_file));
 }
 
 /* user va range check
@@ -272,6 +267,7 @@ static int __cache_sync_by_range(struct ion_client *client,
 		//aee_kernel_warning(ion_name, "[ION]: Wrong Address Range");
 		return -EFAULT;
 	}
+	ret = 0;
 
 start_sync:
 
@@ -281,21 +277,21 @@ start_sync:
 	case ION_CACHE_CLEAN_BY_RANGE:
 	case ION_CACHE_CLEAN_BY_RANGE_USE_PA:
 		if (!is_kernel_addr)
-			__clean_dcache_user_area((void *)start, size);
+			ret = __clean_dcache_user_area((void *)start, size);
 		else
 			__clean_dcache_area_poc((void *)start, size);
 		break;
 	case ION_CACHE_FLUSH_BY_RANGE:
 	case ION_CACHE_FLUSH_BY_RANGE_USE_PA:
 		if (!is_kernel_addr)
-			__flush_dcache_user_area((void *)start, size);
+			ret = __flush_dcache_user_area((void *)start, size);
 		else
 			__flush_dcache_area((void *)start, size);
 		break;
 	case ION_CACHE_INVALID_BY_RANGE:
 	case ION_CACHE_INVALID_BY_RANGE_USE_PA:
 		if (!is_kernel_addr)
-			__inval_dcache_user_area((void *)start, size);
+			ret = __inval_dcache_user_area((void *)start, size);
 		else
 			__inval_dcache_area((void *)start, size);
 		break;
@@ -309,7 +305,7 @@ start_sync:
 
 	__ion_cache_mmp_end(sync_type, size);
 
-	return 0;
+	return ret;
 }
 
 #ifndef CONFIG_ARM64
@@ -421,10 +417,7 @@ static long ion_sys_cache_sync(struct ion_client *client,
 	struct ion_buffer *buffer;
 	int ion_need_unmap_flag = 0;
 	int ret = 0;
-	unsigned long kernel_va = 0;
-	unsigned long kernel_size = 0;
-	struct sg_table *table;
-	struct ion_heap *heap = NULL;
+	unsigned long offset;
 	int is_kernel_addr = from_kernel;
 
 	/* Get kernel handle
@@ -498,34 +491,26 @@ static long ion_sys_cache_sync(struct ion_client *client,
 		break;
 
 	/* range PA(means mva) mode, need map
-	 * NOTICE: m4u_mva_map_kernel only support m4u0
+	 * Map the buffer behind the handle, whose reference we hold: looking
+	 * up the mva would race with the free of whatever buffer owns it.
 	 */
 	case ION_CACHE_CLEAN_BY_RANGE_USE_PA:
 	case ION_CACHE_INVALID_BY_RANGE_USE_PA:
 	case ION_CACHE_FLUSH_BY_RANGE_USE_PA:
-		sync_va = param->iova;
-		table = buffer->sg_table;
-#if defined(CONFIG_MTK_IOMMU_PGTABLE_EXT) && \
-	(CONFIG_MTK_IOMMU_PGTABLE_EXT > 32)
-		heap = buffer->heap;
-		if (heap->ops->get_table)
-			heap->ops->get_table(buffer, table);
-		if (!table) {
-			IONMSG("%s invalid table\n", __func__);
+		offset = offset_in_page(param->iova);
+		if (!sync_size ||
+		    offset + sync_size > PAGE_ALIGN(buffer->size)) {
+			ret = -EINVAL;
 			goto err;
 		}
-		ret = m4u_mva_map_kernel(
-				sync_va, sync_size, &kernel_va,
-				&kernel_size, table);
-#else
-		ret = m4u_mva_map_kernel(
-				(unsigned int)sync_va, (unsigned int)sync_size,
-				&kernel_va, (unsigned int *)&kernel_size);
-#endif
-		if (ret)
+		sync_va = (unsigned long)ion_map_kernel(client, kernel_handle);
+		if (IS_ERR_OR_NULL((void *)sync_va)) {
+			ret = -ENOMEM;
 			goto err;
-		sync_va = kernel_va;
+		}
+		sync_va += offset;
 		is_kernel_addr = 1;
+		ion_need_unmap_flag = 1;
 		break;
 	default:
 		ret = -EINVAL;
@@ -537,19 +522,7 @@ static long ion_sys_cache_sync(struct ion_client *client,
 	if (ret < 0)
 		goto err;
 
-	/* range operation PA mode, unmap here */
-	if (sync_type == ION_CACHE_CLEAN_BY_RANGE_USE_PA ||
-	    sync_type == ION_CACHE_INVALID_BY_RANGE_USE_PA ||
-	    sync_type == ION_CACHE_FLUSH_BY_RANGE_USE_PA) {
-#if defined(CONFIG_MTK_IOMMU_PGTABLE_EXT) && \
-	(CONFIG_MTK_IOMMU_PGTABLE_EXT > 32)
-		m4u_mva_unmap_kernel((unsigned long)param->va,
-				     sync_size, sync_va);
-#else
-		m4u_mva_unmap_kernel((unsigned int)param->va,
-				     (unsigned int)sync_size, sync_va);
-#endif
-	} else if (ion_need_unmap_flag) {
+	if (ion_need_unmap_flag) {
 		ion_unmap_kernel(client, kernel_handle);
 		ion_need_unmap_flag = 0;
 	}

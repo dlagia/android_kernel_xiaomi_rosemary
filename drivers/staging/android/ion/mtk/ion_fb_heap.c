@@ -176,6 +176,8 @@ static int ion_fb_heap_allocate(struct ion_heap *heap,
 		return -EINVAL;
 
 	paddr = ion_fb_allocate(heap, size, align);
+	if (paddr == ION_FB_ALLOCATE_FAIL)
+		return -ENOMEM;
 
 	/*create fb buffer info for it */
 	buffer_info = kzalloc(sizeof(*buffer_info), GFP_KERNEL);
@@ -211,8 +213,17 @@ static int ion_fb_heap_allocate(struct ion_heap *heap,
 	buffer->priv_virt = buffer_info;
 	buffer->size = size;
 	buffer->sg_table = ion_fb_heap_map_dma(heap, buffer);
+	if (IS_ERR(buffer->sg_table)) {
+		int ret = PTR_ERR(buffer->sg_table);
 
-	return buffer_info->priv_phys == ION_FB_ALLOCATE_FAIL ? -ENOMEM : 0;
+		ion_fb_free(heap, paddr, size);
+		buffer->sg_table = NULL;
+		buffer->priv_virt = NULL;
+		kfree(buffer_info);
+		return ret;
+	}
+
+	return 0;
 }
 
 static void ion_fb_heap_free(struct ion_buffer *buffer)

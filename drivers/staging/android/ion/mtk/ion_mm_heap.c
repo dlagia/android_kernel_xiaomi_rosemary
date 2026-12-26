@@ -170,6 +170,12 @@ static void free_buffer_page(struct ion_system_heap *heap,
 	} else if (cached && !(private_flags & ION_PRIV_FLAG_SHRINKER_FREE)) {
 		struct ion_page_pool *pool = heap->cached_pools[order_idx];
 
+		/* write the zeroes back: the next owner may invalidate the
+		 * cache and would then see the old data still in DRAM
+		 */
+		ion_pages_sync_for_device(g_ion_device->dev.this_device,
+					  page, PAGE_SIZE << order,
+					  DMA_BIDIRECTIONAL);
 		ion_page_pool_free(pool, page);
 	} else {
 		__free_pages(page, order);
@@ -398,6 +404,13 @@ static int ion_mm_heap_allocate(struct ion_heap *heap,
 		IONMSG(" %s warn: size: %lu time: %lld ns --%d\n",
 		       __func__, size, end - start, heap->id);
 	}
+	/* create MM buffer info for it */
+	buffer_info = kzalloc(sizeof(*buffer_info), GFP_KERNEL);
+	if (!buffer_info) {
+		IONMSG(" %s: Error. alloc ion_buffer failed.\n", __func__);
+		goto err;
+	}
+
 	table = kzalloc(sizeof(*table), GFP_KERNEL);
 	if (!table) {
 		IONMSG("%s kzalloc failed table is null.\n", __func__);
@@ -420,13 +433,6 @@ static int ion_mm_heap_allocate(struct ion_heap *heap,
 		sg = sg_next(sg);
 		list_del(&info->list);
 		kfree(info);
-	}
-
-	/* create MM buffer info for it */
-	buffer_info = kzalloc(sizeof(*buffer_info), GFP_KERNEL);
-	if (IS_ERR_OR_NULL(buffer_info)) {
-		IONMSG(" %s: Error. alloc ion_buffer failed.\n", __func__);
-		goto err1;
 	}
 
 	buffer->sg_table = table;
@@ -473,6 +479,7 @@ err1:
 	kfree(table);
 	IONMSG("error: alloc for sg_table fail\n");
 err:
+	kfree(buffer_info);
 	if (!list_empty(&pages)) {
 		list_for_each_entry_safe(info, tmp_info, &pages, list) {
 			free_buffer_page(sys_heap, buffer, info->page,
@@ -525,6 +532,7 @@ void ion_mm_heap_free_buffer_info(struct ion_buffer *buffer)
 		    buffer_info->FIXED_MVA[domain_idx] == 0)
 			continue;
 
+		ret = 0;
 		if (buffer_info->destroy_fn &&
 		    buffer_info->MVA[domain_idx])
 			buffer_info->destroy_fn(buffer,
@@ -543,6 +551,8 @@ void ion_mm_heap_free_buffer_info(struct ion_buffer *buffer)
 			ret = m4u_dealloc_mva_sg(
 				port, table,
 				buffer->size, free_mva);
+			if (!ret)
+				buffer_info->mva_cnt--;
 		}
 		if (buffer_info->FIXED_MVA[domain_idx]) {
 			free_mva =
@@ -554,13 +564,15 @@ void ion_mm_heap_free_buffer_info(struct ion_buffer *buffer)
 #else
 			table = buffer->sg_table;
 #endif
-			ret = m4u_dealloc_mva_sg(
+			if (m4u_dealloc_mva_sg(
 				port, table,
-				buffer->size, free_mva);
+				buffer->size, free_mva))
+				ret = -EINVAL;
+			else
+				buffer_info->mva_cnt--;
 		}
 
 		if (!ret) {
-			buffer_info->mva_cnt--;
 #if defined(CONFIG_MTK_IOMMU_PGTABLE_EXT) && \
 	(CONFIG_MTK_IOMMU_PGTABLE_EXT > 32)
 			sg_free_table(&buffer_info->table[domain_idx]);
@@ -613,8 +625,10 @@ void ion_mm_heap_free(struct ion_buffer *buffer)
 
 	/* uncached pages come from the page pools, zero them before return */
 	/*for security purposes (other allocations are zerod at alloc time */
-	if (!(buffer->private_flags & ION_PRIV_FLAG_SHRINKER_FREE))
-		ion_heap_buffer_zero(buffer);
+	/* pages that could not be zeroed must not reach the pools */
+	if (!(buffer->private_flags & ION_PRIV_FLAG_SHRINKER_FREE) &&
+	    ion_heap_buffer_zero(buffer))
+		buffer->private_flags |= ION_PRIV_FLAG_SHRINKER_FREE;
 
 	ion_mm_heap_free_buffer_info(buffer);
 
@@ -2442,7 +2456,7 @@ int ion_mm_heap_cache_allocate(struct ion_heap *heap,
 	if (!info) {
 		IONMSG("%s err info, size %ld, remain %ld.\n",
 			__func__, size, size_remaining);
-		return -ENOMEM;
+		goto err;
 	}
 
 	table = kzalloc(sizeof(*table), GFP_KERNEL);
@@ -2498,8 +2512,10 @@ void ion_mm_heap_cache_free(struct ion_buffer *buffer)
 	int i;
 
 	sys_heap = container_of(heap, struct ion_system_heap, heap);
-	if (!(buffer->private_flags & ION_PRIV_FLAG_SHRINKER_FREE))
-		ion_heap_buffer_zero(buffer);
+	/* pages that could not be zeroed must not reach the pools */
+	if (!(buffer->private_flags & ION_PRIV_FLAG_SHRINKER_FREE) &&
+	    ion_heap_buffer_zero(buffer))
+		buffer->private_flags |= ION_PRIV_FLAG_SHRINKER_FREE;
 
 	for_each_sg(table->sgl, sg, table->nents, i)
 		free_buffer_page(sys_heap, buffer,
@@ -2514,6 +2530,10 @@ int ion_mm_heap_pool_size(struct ion_heap *heap, gfp_t gfp_mask, bool cache)
 	struct ion_system_heap *sys_heap;
 	int nr_total = 0;
 	int i;
+
+	/* ion_drv_get_heap() fails while someone holds the device lock */
+	if (!heap)
+		return 0;
 
 	sys_heap = container_of(heap, struct ion_system_heap, heap);
 
