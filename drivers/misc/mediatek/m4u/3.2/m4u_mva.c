@@ -802,6 +802,20 @@ unsigned int m4u_do_mva_alloc(unsigned int domain_idx,
 
 }
 
+/* Head of the region that holds block idx. The entry of the last block of a
+ * region looks the same as a head, so walk from the first region.
+ */
+static unsigned short mva_region_head(unsigned int domain_idx,
+		unsigned short idx)
+{
+	unsigned short head = 1, nr;
+
+	while ((nr = MVA_GET_NR(domain_idx, head)) && head + nr <= idx)
+		head += nr;
+
+	return head;
+}
+
 unsigned int __m4u_do_mva_alloc_fix(unsigned int domain_idx,
 		unsigned long va, unsigned int mva,
 		unsigned int size, void *priv)
@@ -857,10 +871,7 @@ unsigned int __m4u_do_mva_alloc_fix(unsigned int domain_idx,
 
 	spin_lock_irqsave(mva_graph_lock, irq_flags);
 
-	region_start = startIdx;
-	/* find prev head of this region */
-	while (mvaGraph[domain_idx][region_start] == 0)
-		region_start--;
+	region_start = mva_region_head(domain_idx, startIdx);
 
 	if (MVA_IS_BUSY(domain_idx, region_start) ||
 		(MVA_GET_NR(domain_idx, region_start) <
@@ -993,10 +1004,7 @@ unsigned int m4u_do_mva_alloc_fix(unsigned int domain_idx,
 
 	spin_lock_irqsave(mva_graph_lock, irq_flags);
 
-	region_start = startIdx;
-	/* find prev head of this region */
-	while (mvaGraph[domain_idx][region_start] == 0)
-		region_start--;
+	region_start = mva_region_head(domain_idx, startIdx);
 
 	if (MVA_IS_BUSY(domain_idx, region_start) ||
 		(MVA_GET_NR(domain_idx, region_start) <
@@ -1085,7 +1093,12 @@ unsigned int __m4u_do_mva_alloc_start_from(
 		return 0;
 	}
 
+	if (mva > UINT_MAX - MVA_BLOCK_ALIGN_MASK)
+		return 0;
 	startIdx = (mva + MVA_BLOCK_ALIGN_MASK) >> MVA_BLOCK_SIZE_ORDER;
+	/* block 0 is never free */
+	if (!startIdx)
+		startIdx = 1;
 
 	/* ----------------------------------------------------- */
 	/* calculate mva block number */
@@ -1366,7 +1379,12 @@ unsigned int m4u_do_mva_alloc_start_from(
 	if (size == 0)
 		return 0;
 
+	if (mva > UINT_MAX - MVA_BLOCK_ALIGN_MASK)
+		return 0;
 	startIdx = (mva + MVA_BLOCK_ALIGN_MASK) >> MVA_BLOCK_SIZE_ORDER;
+	/* block 0 is never free */
+	if (!startIdx)
+		startIdx = 1;
 
 	/* ----------------------------------------------------- */
 	/* calculate mva block number */
@@ -1613,7 +1631,8 @@ int __m4u_do_mva_free(unsigned int domain_idx,
 	/* right condition: startIdx is not NULL &&
 	 * region is busy && right module && right size
 	 */
-	startRequire = mva & (unsigned int)(~M4U_PAGE_MASK);
+	/* a fixed mva may start in the middle of a block */
+	startRequire = mva & (~MVA_BLOCK_ALIGN_MASK);
 	endRequire = (mva + size - 1) | (unsigned int)M4U_PAGE_MASK;
 	sizeRequire = endRequire - startRequire + 1;
 	nrRequire =
@@ -1776,7 +1795,8 @@ int m4u_do_mva_free(unsigned int domain_idx,
 	/* right condition: startIdx is not NULL &&
 	 * region is busy && right module && right size
 	 */
-	startRequire = mva & (unsigned int)(~M4U_PAGE_MASK);
+	/* a fixed mva may start in the middle of a block */
+	startRequire = mva & (~MVA_BLOCK_ALIGN_MASK);
 	endRequire = (mva + size - 1) | (unsigned int)M4U_PAGE_MASK;
 	sizeRequire = endRequire - startRequire + 1;
 	nrRequire =
