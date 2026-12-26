@@ -622,7 +622,12 @@ int fscrypt_get_encryption_info(struct inode *inode)
 		(crypt_info->ci_policy.version == FSCRYPT_POLICY_V1) &&
 		crypt_info->ci_policy.v1.contents_encryption_mode == 1) {
 		if (crypt_info->ci_policy.v1.flags & FSCRYPT_POLICY_FLAG_IV_INO_LBLK_32) {
-			res = init_crypt_info_for_hie(inode, crypt_info, key_get(master_key));
+			/* no fs-level key: it came from the task's keyrings */
+			if (!master_key) {
+				res = -ENOKEY;
+				goto out;
+			}
+			res = init_crypt_info_for_hie(inode, crypt_info, master_key);
 			if (res)
 				goto out;
 		}
