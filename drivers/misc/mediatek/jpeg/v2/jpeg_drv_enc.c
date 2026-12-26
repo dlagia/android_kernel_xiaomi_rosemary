@@ -96,7 +96,11 @@ static int jpeg_ion_get_mva(struct ion_client *client, struct ion_handle *handle
 		return -1;
 	}
 
-	ion_phys(client, handle, &phy_addr, &mva_size);
+	if (ion_phys(client, handle, &phy_addr, &mva_size)) {
+		JPEG_MSG("get mva failed.%p -%p\n", client, handle);
+		ion_free(client, handle);
+		return -1;
+	}
 	*mva = phy_addr;
 	*size = mva_size;
 	JPEG_MSG("alloc mmu addr hnd=0x%p,mva=0x%p size %d\n",
@@ -118,6 +122,25 @@ static void jpeg_ion_free_handle(struct ion_client *client, struct ion_handle *h
 
 	JPEG_MSG("free ion handle 0x%p\n", handle);
 }
+
+/* The encoder uses the buffers until it is reset, so keep them until then.
+ * Protected by jpeg_enc_power_lock.
+ */
+static struct ion_handle *enc_handles[3];
+static unsigned int enc_handle_cnt;
+
+static void jpeg_drv_enc_hold(struct ion_handle *handle)
+{
+	enc_handles[enc_handle_cnt++] = handle;
+}
+
+/* call after the encoder was reset */
+void jpeg_drv_enc_put_buffers(struct ion_client *client)
+{
+	while (enc_handle_cnt)
+		jpeg_ion_free_handle(client, enc_handles[--enc_handle_cnt]);
+}
+
 int jpeg_isr_enc_lisr(void)
 {
 	unsigned int tmp, tmp1;
@@ -167,12 +190,16 @@ unsigned int jpeg_drv_enc_set_src_image(
 unsigned int jpeg_drv_enc_set_src_buf(struct ion_client *pIonClient,
 	unsigned int yuv_format, unsigned int img_stride,
 	 unsigned int mem_stride, unsigned int mem_height,
-	 int srcFd, int srcFd2)
+	 unsigned int enc_height, int srcFd, int srcFd2)
 {
 	unsigned int ret = 1;
 	dma_addr_t srcAddr = 0;
 	dma_addr_t srcAddr_C = 0;
 	unsigned int bufSize = 0;
+	/* the last line of a plane starts at least this far into the buffer */
+	const u64 y_end = (u64)mem_stride * (max(enc_height, 1U) - 1);
+	const u64 c_end = (u64)mem_stride *
+			(DIV_ROUND_UP(max(enc_height, 1U), 2) - 1);
 	struct ion_handle *handle = NULL;
 
 	if (yuv_format == 0x00 || yuv_format == 0x01) {
@@ -193,8 +220,10 @@ unsigned int jpeg_drv_enc_set_src_buf(struct ion_client *pIonClient,
 		if (jpeg_ion_get_mva(pIonClient, handle, &srcAddr, &bufSize, 0) != 0)
 			return 0;
 
-		jpeg_ion_free_handle(pIonClient, handle);
+		jpeg_drv_enc_hold(handle);
 		srcAddr_C = 0;
+		if (y_end >= bufSize)
+			goto too_small;
 
 		JPEG_MSG("srcAddr 0x%p srcAddr_C 0x%p line %d\n", srcAddr, srcAddr_C, __LINE__);
 	} else if (srcFd == srcFd2) {
@@ -206,8 +235,11 @@ unsigned int jpeg_drv_enc_set_src_buf(struct ion_client *pIonClient,
 		if (jpeg_ion_get_mva(pIonClient, handle, &srcAddr, &bufSize, 0) != 0)
 			return 0;
 
-		jpeg_ion_free_handle(pIonClient, handle);
+		jpeg_drv_enc_hold(handle);
 		srcAddr_C = (dma_addr_t)mem_stride*mem_height + srcAddr;
+		if (y_end >= bufSize ||
+			(u64)mem_stride * mem_height + c_end >= bufSize)
+			goto too_small;
 		JPEG_MSG("srcAddr 0x%p srcAddr_C 0x%p line %d\n", srcAddr, srcAddr_C, __LINE__);
 	} else {
 		handle = jpeg_ion_import_handle(pIonClient, srcFd);
@@ -218,7 +250,9 @@ unsigned int jpeg_drv_enc_set_src_buf(struct ion_client *pIonClient,
 		if (jpeg_ion_get_mva(pIonClient, handle, &srcAddr, &bufSize, 0) != 0)
 			return 0;
 
-		jpeg_ion_free_handle(pIonClient, handle);
+		jpeg_drv_enc_hold(handle);
+		if (y_end >= bufSize)
+			goto too_small;
 
 		handle = jpeg_ion_import_handle(pIonClient, srcFd2);
 		if (handle == NULL) {
@@ -228,7 +262,9 @@ unsigned int jpeg_drv_enc_set_src_buf(struct ion_client *pIonClient,
 		if (jpeg_ion_get_mva(pIonClient, handle, &srcAddr_C, &bufSize, 0) != 0)
 			return 0;
 
-		jpeg_ion_free_handle(pIonClient, handle);
+		jpeg_drv_enc_hold(handle);
+		if (c_end >= bufSize)
+			goto too_small;
 
 		JPEG_MSG("srcAddr 0x%p srcAddr_C 0x%p line %d\n", srcAddr, srcAddr_C, __LINE__);
 	}
@@ -242,6 +278,11 @@ unsigned int jpeg_drv_enc_set_src_buf(struct ion_client *pIonClient,
 	ret &= jpeg_drv_enc_set_chroma_addr(srcAddr_C);
 
 	return ret;
+
+too_small:
+	JPEG_MSG("JPGENC: src buffer too small %u (stride %u height %u/%u)\n",
+		 bufSize, mem_stride, mem_height, enc_height);
+	return 0;
 }
 
 
@@ -544,10 +585,17 @@ unsigned int jpeg_drv_enc_set_dst_buff(struct ion_client *pIonClient,
 	if (jpeg_ion_get_mva(pIonClient, handle, &dst_addr, &bufSize, 0) != 0)
 		return 0;
 
-	jpeg_ion_free_handle(pIonClient, handle);
+	jpeg_drv_enc_hold(handle);
 
 	if (init_offset >= bufSize) {
 		JPEG_MSG("invalid offset %d bufsize %d line %d\n", init_offset, bufSize, __LINE__);
+		return 0;
+	}
+
+	/* the encoder stalls at this address instead of writing past the end */
+	stall_size = min(stall_size, bufSize - init_offset);
+	if (stall_size < 624) {
+		JPEG_MSG("JPGENC:only %d left in dst buffer\n", stall_size);
 		return 0;
 	}
 

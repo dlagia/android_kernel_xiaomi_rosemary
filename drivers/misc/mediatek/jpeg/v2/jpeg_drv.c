@@ -224,9 +224,9 @@ struct platform_device *pjenc_dev;
 /* encoder */
 #ifdef JPEG_ENC_DRIVER
 static wait_queue_head_t enc_wait_queue;
-static spinlock_t jpeg_enc_lock;
 static int enc_status;
 static int enc_ready;
+static unsigned int *enc_owner;
 #endif
 static DEFINE_MUTEX(jpeg_enc_power_lock);
 static DEFINE_MUTEX(DriverOpenCountLock);
@@ -917,42 +917,46 @@ static void jpeg_drv_dec_deinit(void)
 #endif
 
 #ifdef JPEG_ENC_DRIVER
-static int jpeg_drv_enc_init(void)
+/* The encoder is clocked, and its registers may be used, only while enc_status
+ * is set. jpeg_enc_power_lock protects that, the owner and enc_ready.
+ */
+static int jpeg_drv_enc_init(unsigned int *owner)
 {
-	int retValue;
-	spin_lock(&jpeg_enc_lock);
+	lockdep_assert_held(&jpeg_enc_power_lock);
+
 	if (enc_status != 0) {
 		JPEG_WRN("%s HW is busy\n", __func__);
-		retValue = -EBUSY;
-	} else {
-		enc_status = 1;
-		enc_ready = 0;
-		retValue = 0;
+		return -EBUSY;
 	}
-	spin_unlock(&jpeg_enc_lock);
 
-	mutex_lock(&jpeg_enc_power_lock);
-	if (retValue == 0) {
-		jpeg_drv_enc_power_on();
-		jpeg_drv_enc_verify_state_and_reset();
-	}
-	mutex_unlock(&jpeg_enc_power_lock);
-	return retValue;
+	enc_status = 1;
+	enc_ready = 0;
+	enc_owner = owner;
+	jpeg_drv_enc_power_on();
+	jpeg_drv_enc_verify_state_and_reset();
+	return 0;
 }
 
 static void jpeg_drv_enc_deinit(void)
 {
-	if (enc_status != 0) {
-		spin_lock(&jpeg_enc_lock);
-		enc_status = 0;
-		enc_ready = 0;
-		spin_unlock(&jpeg_enc_lock);
+	lockdep_assert_held(&jpeg_enc_power_lock);
 
-		mutex_lock(&jpeg_enc_power_lock);
-		jpeg_drv_enc_reset();
-		jpeg_drv_enc_power_off();
-		mutex_unlock(&jpeg_enc_power_lock);
-	}
+	if (enc_status == 0)
+		return;
+
+	jpeg_drv_enc_reset();
+	jpeg_drv_enc_put_buffers(g_jpeg_ion_client);
+	jpeg_drv_enc_power_off();
+	enc_status = 0;
+	enc_ready = 0;
+	enc_owner = NULL;
+}
+
+static bool jpeg_drv_enc_owned(unsigned int *pStatus)
+{
+	lockdep_assert_held(&jpeg_enc_power_lock);
+
+	return enc_status != 0 && enc_owner == pStatus;
 }
 #endif
 
@@ -1268,7 +1272,7 @@ static int jpeg_dec_ioctl(unsigned int cmd, unsigned long arg,
 #endif /* JPEG_DEC_DRIVER */
 
 #ifdef JPEG_ENC_DRIVER
-static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
+static int jpeg_enc_ioctl_locked(unsigned int cmd, unsigned long arg,
 					 struct file *file)
 {
 	int retValue;
@@ -1314,7 +1318,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 	case JPEG_ENC_IOCTL_INIT:
 		/*JPEG_MSG("[JPEGDRV][IOCTL] JPEG Encoder Init!!\n");*/
 
-		retValue = jpeg_drv_enc_init();
+		retValue = jpeg_drv_enc_init(pStatus);
 
 		if (retValue == 0)
 			*pStatus = JPEG_ENC_PROCESS;
@@ -1328,7 +1332,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 			JPEG_WRN("Permission Denied!");
 			return -EFAULT;
 		}
-		if (enc_status == 0) {
+		if (!jpeg_drv_enc_owned(pStatus)) {
 			JPEG_WRN("Encoder status is available");
 			*pStatus = 0;
 			return -EFAULT;
@@ -1347,7 +1351,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 			return -EFAULT;
 		}
 
-		if (enc_status == 0) {
+		if (!jpeg_drv_enc_owned(pStatus)) {
 			JPEG_WRN("Enc status is available,can't HAPPEN");
 			*pStatus = 0;
 			return -EFAULT;
@@ -1361,7 +1365,9 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 		}
 
 		/* 0. reset */
+		enc_ready = 0;
 		jpeg_drv_enc_reset();
+		jpeg_drv_enc_put_buffers(g_jpeg_ion_client);
 
 		/* 1. set src config */
 		/* memset(&src_cfg, 0, sizeof(JpegDrvEncSrcCfg)); */
@@ -1447,6 +1453,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 					     cfgEnc.imgStride,
 					     cfgEnc.memStride,
 					     cfgEnc.memHeight,
+					     cfgEnc.encHeight,
 					     cfgEnc.srcFd,
 					     cfgEnc.srcFd2);
 		if (ret == 0) {
@@ -1504,9 +1511,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 		}
 #endif
 
-		spin_lock(&jpeg_enc_lock);
 		enc_ready = 1;
-		spin_unlock(&jpeg_enc_lock);
 		break;
 
 	case JPEG_ENC_IOCTL_START:
@@ -1516,7 +1521,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 			return -EFAULT;
 		}
 
-		if (enc_status == 0 || enc_ready == 0) {
+		if (!jpeg_drv_enc_owned(pStatus) || enc_ready == 0) {
 			JPEG_WRN("Enc status is unavailable,can't HAPPEN");
 			*pStatus = 0;
 			return -EFAULT;
@@ -1531,7 +1536,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 			return -EFAULT;
 		}
 
-		if (enc_status == 0 || enc_ready == 0) {
+		if (!jpeg_drv_enc_owned(pStatus) || enc_ready == 0) {
 			JPEG_WRN("Enc status is unavailable, can't HAPPEN");
 			*pStatus = 0;
 			return -EFAULT;
@@ -1574,6 +1579,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 			 timeout_jiff);
 
 		if (jpeg_isr_enc_lisr() < 0) {
+			mutex_unlock(&jpeg_enc_power_lock);
 			do {
 				ret = wait_event_interruptible_timeout(
 					 enc_wait_queue,
@@ -1584,6 +1590,12 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 			else if (ret == 0)
 				JPEG_MSG("[JPGDRV]Enc Wait timeout\n");
 			} while (ret < 0);
+			mutex_lock(&jpeg_enc_power_lock);
+			/* closed or suspended while waiting */
+			if (!jpeg_drv_enc_owned(pStatus)) {
+				*pStatus = 0;
+				return -EFAULT;
+			}
 		} else
 			JPEG_MSG("[JPGDRV]Enc already done !!\n");
 
@@ -1643,7 +1655,7 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 			return -EFAULT;
 		}
 
-		if (enc_status == 0) {
+		if (!jpeg_drv_enc_owned(pStatus)) {
 			JPEG_WRN("Enc status is available,can't HAPPEN");
 			*pStatus = 0;
 			return -EFAULT;
@@ -1661,6 +1673,17 @@ static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
 
 	}
 	return 0;
+}
+
+static int jpeg_enc_ioctl(unsigned int cmd, unsigned long arg,
+					 struct file *file)
+{
+	int ret;
+
+	mutex_lock(&jpeg_enc_power_lock);
+	ret = jpeg_enc_ioctl_locked(cmd, arg, file);
+	mutex_unlock(&jpeg_enc_power_lock);
+	return ret;
 }
 #endif
 
@@ -2198,14 +2221,24 @@ static ssize_t jpeg_read(
 
 static int jpeg_release(struct inode *inode, struct file *file)
 {
+#ifdef JPEG_ENC_DRIVER
+	/* the last reference may go away without a flush */
+	mutex_lock(&jpeg_enc_power_lock);
+	if (jpeg_drv_enc_owned(file->private_data))
+		jpeg_drv_enc_deinit();
+	mutex_unlock(&jpeg_enc_power_lock);
+#endif
+
 	mutex_lock(&DriverOpenCountLock);
 	Driver_Open_Count--;
 	if (Driver_Open_Count == 0) {
 #ifdef JPEG_ENC_DRIVER
+		mutex_lock(&jpeg_enc_power_lock);
 		if (enc_status != 0) {
 			JPEG_WRN("Enable error handle for enc");
 			jpeg_drv_enc_deinit();
 		}
+		mutex_unlock(&jpeg_enc_power_lock);
 #endif
 
 #ifdef JPEG_DEC_DRIVER
@@ -2237,10 +2270,13 @@ static int jpeg_flush(struct file *a_pstFile, fl_owner_t a_id)
 	}
 #ifdef JPEG_ENC_DRIVER
 	if (*pStatus == JPEG_ENC_PROCESS) {
-		if (enc_status != 0) {
+		mutex_lock(&jpeg_enc_power_lock);
+		if (jpeg_drv_enc_owned(pStatus)) {
 			JPEG_WRN("Enable error handle for enc");
 			jpeg_drv_enc_deinit();
 		}
+		*pStatus = 0;
+		mutex_unlock(&jpeg_enc_power_lock);
 	}
 #endif
 #ifdef JPEG_DEC_DRIVER
@@ -2480,8 +2516,6 @@ static int jpeg_probe(struct platform_device *pdev)
 #endif
 }
 #ifdef JPEG_ENC_DRIVER
-	spin_lock_init(&jpeg_enc_lock);
-
 	/* initial codec, register codec ISR */
 	enc_status = 0;
 	_jpeg_enc_int_status = 0;
@@ -2594,8 +2628,9 @@ static int jpeg_suspend(struct platform_device *pdev, pm_message_t mesg)
 		return ret;
 #endif
 #ifdef JPEG_ENC_DRIVER
-	if (enc_status != 0)
-		jpeg_drv_enc_deinit();
+	mutex_lock(&jpeg_enc_power_lock);
+	jpeg_drv_enc_deinit();
+	mutex_unlock(&jpeg_enc_power_lock);
 #endif
 	return 0;
 }

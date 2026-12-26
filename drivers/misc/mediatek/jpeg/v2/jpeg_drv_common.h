@@ -134,6 +134,7 @@ unsigned int jpeg_drv_enc_ctrl_cfg(unsigned int exif_en, unsigned int quality,
 
 void jpeg_drv_enc_verify_state_and_reset(void);
 void jpeg_drv_enc_reset(void);
+void jpeg_drv_enc_put_buffers(struct ion_client *client);
 unsigned int jpeg_drv_enc_warm_reset(void);
 void jpeg_drv_enc_start(void);
 unsigned int jpeg_drv_enc_set_quality(unsigned int quality);
@@ -194,6 +195,7 @@ unsigned int jpeg_drv_enc_set_src_buf(
 		 unsigned int img_stride,
 		 unsigned int mem_stride,
 		 unsigned int mem_height,
+		 unsigned int enc_height,
 		 int srcFd,
 		 int srcFd2);
 unsigned int jpeg_drv_enc_set_encFormat(unsigned int encFormat);
