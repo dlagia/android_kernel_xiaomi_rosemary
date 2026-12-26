@@ -185,15 +185,9 @@ static void kbase_jd_post_external_resources(struct kbase_jd_atom *katom)
 		u32 res_no;
 
 		res_no = katom->nr_extres;
-		while (res_no-- > 0) {
-			struct kbase_mem_phy_alloc *alloc = katom->extres[res_no].alloc;
-			struct kbase_va_region *reg;
-
-			reg = kbase_region_tracker_find_region_base_address(
-					katom->kctx,
-					katom->extres[res_no].gpu_address);
-			kbase_unmap_external_resource(katom->kctx, reg, alloc);
-		}
+		while (res_no-- > 0)
+			kbase_unmap_external_resource(katom->kctx,
+					katom->extres[res_no]);
 		kfree(katom->extres);
 		katom->extres = NULL;
 	}
@@ -241,14 +235,11 @@ static int kbase_jd_pre_external_resources(struct kbase_jd_atom *katom, const st
 	if (!katom->extres)
 		return -ENOMEM;
 
-	/* copy user buffer to the end of our real buffer.
-	 * Make sure the struct sizes haven't changed in a way
-	 * we don't support */
-	BUILD_BUG_ON(sizeof(*input_extres) > sizeof(*katom->extres));
-	input_extres = (struct base_external_resource *)
-			(((unsigned char *)katom->extres) +
-			(sizeof(*katom->extres) - sizeof(*input_extres)) *
-			katom->nr_extres);
+	input_extres = kmalloc_array(katom->nr_extres, sizeof(*input_extres), GFP_KERNEL);
+	if (!input_extres) {
+		err_ret_val = -ENOMEM;
+		goto early_err_out;
+	}
 
 	if (copy_from_user(input_extres,
 			get_compat_pointer(katom->kctx, user_atom->extres_list),
@@ -285,7 +276,6 @@ static int kbase_jd_pre_external_resources(struct kbase_jd_atom *katom, const st
 	for (res_no = 0; res_no < katom->nr_extres; res_no++) {
 		struct base_external_resource *res = &input_extres[res_no];
 		struct kbase_va_region *reg;
-		struct kbase_mem_phy_alloc *alloc;
 #ifdef CONFIG_MALI_DMA_FENCE
 		bool exclusive;
 		exclusive = (res->ext_resource & BASE_EXT_RES_ACCESS_EXCLUSIVE)
@@ -297,6 +287,7 @@ static int kbase_jd_pre_external_resources(struct kbase_jd_atom *katom, const st
 		/* did we find a matching region object? */
 		if (kbase_is_region_invalid_or_free(reg)) {
 			/* roll back */
+			err_ret_val = -EINVAL;
 			goto failed_loop;
 		}
 
@@ -305,12 +296,10 @@ static int kbase_jd_pre_external_resources(struct kbase_jd_atom *katom, const st
 			katom->atom_flags |= KBASE_KATOM_FLAG_PROTECTED;
 		}
 
-		alloc = kbase_map_external_resource(katom->kctx, reg,
+		err_ret_val = kbase_map_external_resource(katom->kctx, reg,
 				current->mm);
-		if (!alloc) {
-			err_ret_val = -EINVAL;
+		if (err_ret_val)
 			goto failed_loop;
-		}
 
 #ifdef CONFIG_MALI_DMA_FENCE
 		if (implicit_sync &&
@@ -324,14 +313,7 @@ static int kbase_jd_pre_external_resources(struct kbase_jd_atom *katom, const st
 		}
 #endif /* CONFIG_MALI_DMA_FENCE */
 
-		/* finish with updating out array with the data we found */
-		/* NOTE: It is important that this is the last thing we do (or
-		 * at least not before the first write) as we overwrite elements
-		 * as we loop and could be overwriting ourself, so no writes
-		 * until the last read for an element.
-		 * */
-		katom->extres[res_no].gpu_address = reg->start_pfn << PAGE_SHIFT; /* save the start_pfn (as an address, not pfn) to use fast lookup later */
-		katom->extres[res_no].alloc = alloc;
+		katom->extres[res_no] = reg;
 	}
 	/* successfully parsed the extres array */
 	/* drop the vm lock now */
@@ -346,14 +328,17 @@ static int kbase_jd_pre_external_resources(struct kbase_jd_atom *katom, const st
 			int ret;
 
 			ret = kbase_dma_fence_wait(katom, &info);
-			if (ret < 0)
+			if (ret < 0) {
+				err_ret_val = ret;
 				goto failed_dma_fence_setup;
+			}
 		}
 
 		kfree(info.resv_objs);
 		kfree(info.dma_fence_excl_bitmap);
 	}
 #endif /* CONFIG_MALI_DMA_FENCE */
+	kfree(input_extres);
 
 	/* all done OK */
 	return 0;
@@ -371,17 +356,16 @@ failed_dma_fence_setup:
 
  failed_loop:
 	/* undo the loop work */
-	while (res_no-- > 0) {
-		struct kbase_mem_phy_alloc *alloc = katom->extres[res_no].alloc;
-
-		kbase_unmap_external_resource(katom->kctx, NULL, alloc);
-	}
+	while (res_no-- > 0)
+		kbase_unmap_external_resource(katom->kctx,
+				katom->extres[res_no]);
 	kbase_gpu_vm_unlock(katom->kctx);
 
 	/* Release the processes mmap lock */
 	up_read(&current->mm->mmap_sem);
 
  early_err_out:
+	kfree(input_extres);
 	kfree(katom->extres);
 	katom->extres = NULL;
 #ifdef CONFIG_MALI_DMA_FENCE
@@ -614,8 +598,8 @@ static void jd_update_jit_usage(struct kbase_jd_atom *katom)
 		else if (reg->flags & KBASE_REG_TILER_ALIGN_TOP)
 			size_to_read = sizeof(u64[COUNT]);
 
-		ptr = kbase_vmap(kctx, reg->heap_info_gpu_addr, size_to_read,
-				&mapping);
+		ptr = kbase_vmap_prot(kctx, reg->heap_info_gpu_addr,
+				size_to_read, KBASE_REG_CPU_RD, &mapping);
 
 		if (!ptr) {
 			dev_warn(kctx->kbdev->dev,
@@ -1205,6 +1189,8 @@ static bool jd_submit_atom(struct kbase_context *const kctx,
 
 	if ((katom->core_req & BASE_JD_REQ_ATOM_TYPE) != BASE_JD_REQ_DEP) {
 		bool need_to_try_schedule_context;
+		enum kbase_jd_atom_state status;
+		unsigned long flags;
 
 		katom->status = KBASE_JD_ATOM_STATE_IN_JS;
 		dev_dbg(kctx->kbdev->dev, "Atom %p status to in JS\n",
@@ -1213,6 +1199,15 @@ static bool jd_submit_atom(struct kbase_context *const kctx,
 		need_to_try_schedule_context = kbasep_js_add_job(kctx, katom);
 		/* If job was cancelled then resolve immediately */
 		if (katom->event_code != BASE_JD_EVENT_JOB_CANCELLED)
+			return need_to_try_schedule_context;
+
+		/* A GPU reset may have cancelled it on the hardware, then
+		 * kbase_jd_done_worker() resolves it
+		 */
+		spin_lock_irqsave(&kctx->kbdev->hwaccess_lock, flags);
+		status = katom->status;
+		spin_unlock_irqrestore(&kctx->kbdev->hwaccess_lock, flags);
+		if (status == KBASE_JD_ATOM_STATE_HW_COMPLETED)
 			return need_to_try_schedule_context;
 	}
 

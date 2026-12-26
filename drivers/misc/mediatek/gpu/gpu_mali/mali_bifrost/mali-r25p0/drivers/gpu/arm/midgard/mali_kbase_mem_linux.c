@@ -652,6 +652,10 @@ unsigned long kbase_mem_evictable_reclaim_scan_objects(struct shrinker *s,
 	list_for_each_entry_safe(alloc, tmp, &kctx->evict_list, evict_node) {
 		int err;
 
+		/* The region is being freed, which releases the backing too */
+		if (!alloc->reg)
+			continue;
+
 		err = kbase_mem_shrink_gpu_mapping(kctx, alloc->reg,
 				0, alloc->nents);
 		if (err != 0) {
@@ -1531,6 +1535,7 @@ static struct kbase_va_region *kbase_mem_from_user_buffer(
 	struct kbase_alloc_import_user_buf *user_buf;
 	struct page **pages = NULL;
 	int write;
+	enum dma_data_direction dma_dir;
 
 	/* Flag supported only for dma-buf imported memory */
 	if (*flags & BASE_MEM_IMPORT_SYNC_ON_MAP_UNMAP)
@@ -1645,6 +1650,7 @@ static struct kbase_va_region *kbase_mem_from_user_buffer(
 	down_read(&current->mm->mmap_sem);
 
 	write = reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR);
+	dma_dir = write ? DMA_BIDIRECTIONAL : DMA_TO_DEVICE;
 
 #if LINUX_VERSION_CODE < KERNEL_VERSION(4, 6, 0)
 	faulted_pages = get_user_pages(current, current->mm, address, *va_pages,
@@ -1672,29 +1678,26 @@ KERNEL_VERSION(4, 5, 0) > LINUX_VERSION_CODE
 
 	if (pages) {
 		struct device *dev = kctx->kbdev->dev;
-		unsigned long local_size = user_buf->size;
-		unsigned long offset = user_buf->address & ~PAGE_MASK;
 		struct tagged_addr *pa = kbase_get_gpu_phy_pages(reg);
 
 		/* Top bit signifies that this was pinned on import */
 		user_buf->current_mapping_usage_count |= PINNED_ON_IMPORT;
 
+		/* Sync whole pages, see kbase_jd_user_buf_map() */
 		for (i = 0; i < faulted_pages; i++) {
 			dma_addr_t dma_addr;
-			unsigned long min;
 
-			min = MIN(PAGE_SIZE - offset, local_size);
-			dma_addr = dma_map_page(dev, pages[i],
-					offset, min,
-					DMA_BIDIRECTIONAL);
+			dma_addr = dma_map_page_attrs(dev, pages[i], 0,
+					PAGE_SIZE, dma_dir,
+					DMA_ATTR_SKIP_CPU_SYNC);
 			if (dma_mapping_error(dev, dma_addr))
 				goto unwind_dma_map;
 
 			user_buf->dma_addrs[i] = dma_addr;
 			pa[i] = as_tagged(page_to_phys(pages[i]));
 
-			local_size -= min;
-			offset = 0;
+			dma_sync_single_for_device(dev, dma_addr, PAGE_SIZE,
+					dma_dir);
 		}
 
 		reg->gpu_alloc->nents = faulted_pages;
@@ -1704,9 +1707,9 @@ KERNEL_VERSION(4, 5, 0) > LINUX_VERSION_CODE
 
 unwind_dma_map:
 	while (i--) {
-		dma_unmap_page(kctx->kbdev->dev,
+		dma_unmap_page_attrs(kctx->kbdev->dev,
 				user_buf->dma_addrs[i],
-				PAGE_SIZE, DMA_BIDIRECTIONAL);
+				PAGE_SIZE, dma_dir, DMA_ATTR_SKIP_CPU_SYNC);
 	}
 fault_mismatch:
 	if (pages) {
@@ -2176,6 +2179,9 @@ int kbase_mem_commit(struct kbase_context *kctx, u64 gpu_addr, u64 new_pages)
 		goto out_unlock;
 
 	if (reg->flags & KBASE_REG_ACTIVE_JIT_ALLOC)
+		goto out_unlock;
+
+	if (reg->flags & KBASE_REG_NO_USER_FREE)
 		goto out_unlock;
 
 	/* Would overflow the VA region */
@@ -3002,6 +3008,10 @@ void *kbase_vmap_prot(struct kbase_context *kctx, u64 gpu_addr, size_t size,
 	if (kbase_is_region_invalid_or_free(reg))
 		goto out_unlock;
 
+	/* Imported pages can be unpinned while the kernel mapping exists */
+	if (reg->gpu_alloc->type != KBASE_MEM_TYPE_NATIVE)
+		goto out_unlock;
+
 	/* check access permissions can be satisfied
 	 * Intended only for checking KBASE_REG_{CPU,GPU}_{RD,WR}
 	 */
@@ -3125,6 +3135,7 @@ static void kbasep_os_process_page_usage_drain(struct kbase_context *kctx)
 	kbasep_add_mm_counter(mm, MM_FILEPAGES, -pages);
 	spin_unlock(&mm->page_table_lock);
 #endif
+	mmdrop(mm);
 }
 
 static void kbase_special_vm_close(struct vm_area_struct *vma)
@@ -3148,6 +3159,8 @@ static int kbase_tracking_page_setup(struct kbase_context *kctx, struct vm_area_
 		return -EFAULT;
 	}
 
+	/* Dropped in kbasep_os_process_page_usage_drain() */
+	mmgrab(current->mm);
 	rcu_assign_pointer(kctx->process_mm, current->mm);
 
 	spin_unlock(&kctx->mm_update_lock);

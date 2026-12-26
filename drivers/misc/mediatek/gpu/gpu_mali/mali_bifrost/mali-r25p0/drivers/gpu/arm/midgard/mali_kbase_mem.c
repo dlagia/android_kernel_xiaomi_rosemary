@@ -1396,8 +1396,6 @@ void kbase_free_alloced_region(struct kbase_va_region *reg)
 		 * on the list at termination time of the region tracker.
 		 */
 		if (!list_empty(&reg->gpu_alloc->evict_node)) {
-			mutex_unlock(&kctx->jit_evict_lock);
-
 			/*
 			 * Unlink the physical allocation before unmaking it
 			 * evictable so that the allocation isn't grown back to
@@ -1407,6 +1405,8 @@ void kbase_free_alloced_region(struct kbase_va_region *reg)
 			reg->cpu_alloc->reg = NULL;
 			if (reg->cpu_alloc != reg->gpu_alloc)
 				reg->gpu_alloc->reg = NULL;
+
+			mutex_unlock(&kctx->jit_evict_lock);
 
 			/*
 			 * If a region has been made evictable then we must
@@ -1560,7 +1560,7 @@ bad_insert:
 KBASE_EXPORT_TEST_API(kbase_gpu_mmap);
 
 static void kbase_jd_user_buf_unmap(struct kbase_context *kctx,
-		struct kbase_mem_phy_alloc *alloc, bool writeable);
+		struct kbase_mem_phy_alloc *alloc, struct kbase_va_region *reg);
 
 int kbase_gpu_munmap(struct kbase_context *kctx, struct kbase_va_region *reg)
 {
@@ -1603,8 +1603,8 @@ int kbase_gpu_munmap(struct kbase_context *kctx, struct kbase_va_region *reg)
 
 				/* The allocation could still have active mappings. */
 				if (user_buf->current_mapping_usage_count == 0) {
-					kbase_jd_user_buf_unmap(kctx, reg->gpu_alloc,
-						(reg->flags & KBASE_REG_GPU_WR));
+					kbase_jd_user_buf_unmap(kctx,
+						reg->gpu_alloc, reg);
 				}
 			}
 		}
@@ -1915,10 +1915,13 @@ int kbase_mem_free_region(struct kbase_context *kctx, struct kbase_va_region *re
 	 * Unlink the physical allocation before unmaking it evictable so
 	 * that the allocation isn't grown back to its last backed size
 	 * as we're going to unmap it anyway.
+	 * The shrinker reads alloc->reg under jit_evict_lock.
 	 */
+	mutex_lock(&kctx->jit_evict_lock);
 	reg->cpu_alloc->reg = NULL;
 	if (reg->cpu_alloc != reg->gpu_alloc)
 		reg->gpu_alloc->reg = NULL;
+	mutex_unlock(&kctx->jit_evict_lock);
 
 	/*
 	 * If a region has been made evictable then we must unmake it
@@ -4108,6 +4111,9 @@ void kbase_jit_free(struct kbase_context *kctx, struct kbase_va_region *reg)
 	/* JIT id not immediately available here, so use 0u */
 	trace_mali_jit_free(reg, 0u);
 
+	/* The page fault worker can grow the region concurrently */
+	kbase_gpu_vm_lock(kctx);
+
 	/* Get current size of JIT region */
 	old_pages = kbase_reg_current_backed_size(reg);
 	if (reg->initial_commit < old_pages) {
@@ -4121,6 +4127,7 @@ void kbase_jit_free(struct kbase_context *kctx, struct kbase_va_region *reg)
 		if (delta)
 			kbase_mem_shrink(kctx, reg, old_pages - delta);
 	}
+	kbase_gpu_vm_unlock(kctx);
 
 #if MALI_JIT_PRESSURE_LIMIT_BASE
 	reg->heap_info_gpu_addr = 0;
@@ -4410,11 +4417,9 @@ static int kbase_jd_user_buf_map(struct kbase_context *kctx,
 	struct page **pages;
 	struct tagged_addr *pa;
 	long i;
-	unsigned long address;
 	struct device *dev;
-	unsigned long offset;
-	unsigned long local_size;
 	unsigned long gwt_mask = ~0;
+	enum dma_data_direction dma_dir;
 	int err = kbase_jd_user_buf_pin_pages(kctx, reg);
 
 	if (err)
@@ -4422,29 +4427,30 @@ static int kbase_jd_user_buf_map(struct kbase_context *kctx,
 
 	alloc = reg->gpu_alloc;
 	pa = kbase_get_gpu_phy_pages(reg);
-	address = alloc->imported.user_buf.address;
 	pinned_pages = alloc->nents;
 	pages = alloc->imported.user_buf.pages;
 	dev = kctx->kbdev->dev;
-	offset = address & ~PAGE_MASK;
-	local_size = alloc->imported.user_buf.size;
+	dma_dir = (reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR)) ?
+			DMA_BIDIRECTIONAL : DMA_TO_DEVICE;
 
+	/* The GPU can access the whole of every page, so the whole page is
+	 * written back here and not only the imported part. Otherwise the GPU
+	 * could read stale memory left by a previous owner of the page.
+	 */
 	for (i = 0; i < pinned_pages; i++) {
 		dma_addr_t dma_addr;
-		unsigned long min;
 
-		min = MIN(PAGE_SIZE - offset, local_size);
-		dma_addr = dma_map_page(dev, pages[i],
-				offset, min,
-				DMA_BIDIRECTIONAL);
-		if (dma_mapping_error(dev, dma_addr))
+		dma_addr = dma_map_page_attrs(dev, pages[i], 0, PAGE_SIZE,
+				dma_dir, DMA_ATTR_SKIP_CPU_SYNC);
+		if (dma_mapping_error(dev, dma_addr)) {
+			err = -ENOMEM;
 			goto unwind;
+		}
 
 		alloc->imported.user_buf.dma_addrs[i] = dma_addr;
 		pa[i] = as_tagged(page_to_phys(pages[i]));
 
-		local_size -= min;
-		offset = 0;
+		dma_sync_single_for_device(dev, dma_addr, PAGE_SIZE, dma_dir);
 	}
 
 #ifdef CONFIG_MALI_CINSTR_GWT
@@ -4463,12 +4469,18 @@ static int kbase_jd_user_buf_map(struct kbase_context *kctx,
 unwind:
 	alloc->nents = 0;
 	while (i--) {
-		dma_unmap_page(kctx->kbdev->dev,
-				alloc->imported.user_buf.dma_addrs[i],
-				PAGE_SIZE, DMA_BIDIRECTIONAL);
+		dma_addr_t dma_addr = alloc->imported.user_buf.dma_addrs[i];
+
+		/* Overwrite what the GPU wrote through a partial mapping */
+		dma_sync_single_for_device(dev, dma_addr, PAGE_SIZE, dma_dir);
+		dma_unmap_page_attrs(dev, dma_addr, PAGE_SIZE, dma_dir,
+				DMA_ATTR_SKIP_CPU_SYNC);
 	}
 
-	while (++i < pinned_pages) {
+	/* The CPU can have mapped the pages if they were pinned earlier */
+	kbase_mem_shrink_cpu_mapping(kctx, reg, 0, pinned_pages);
+
+	for (i = 0; i < pinned_pages; i++) {
 		put_page(pages[i]);
 		pages[i] = NULL;
 	}
@@ -4481,27 +4493,54 @@ unwind:
  * have a corresponding call to kbase_jd_user_buf_unpin_pages().
  */
 static void kbase_jd_user_buf_unmap(struct kbase_context *kctx,
-		struct kbase_mem_phy_alloc *alloc, bool writeable)
+		struct kbase_mem_phy_alloc *alloc, struct kbase_va_region *reg)
 {
 	long i;
 	struct page **pages;
+	struct device *dev = kctx->kbdev->dev;
+	unsigned long offset = alloc->imported.user_buf.address & ~PAGE_MASK;
 	unsigned long size = alloc->imported.user_buf.size;
+	bool writable = reg->flags & (KBASE_REG_CPU_WR | KBASE_REG_GPU_WR);
+	enum dma_data_direction dma_dir =
+			writable ? DMA_BIDIRECTIONAL : DMA_TO_DEVICE;
+
+	lockdep_assert_held(&kctx->reg_lock);
 
 	KBASE_DEBUG_ASSERT(alloc->type == KBASE_MEM_TYPE_IMPORTED_USER_BUF);
 	pages = alloc->imported.user_buf.pages;
-	for (i = 0; i < alloc->imported.user_buf.nr_pages; i++) {
-		unsigned long local_size;
-		dma_addr_t dma_addr = alloc->imported.user_buf.dma_addrs[i];
 
-		local_size = MIN(size, PAGE_SIZE - (dma_addr & ~PAGE_MASK));
-		dma_unmap_page(kctx->kbdev->dev, dma_addr, local_size,
-				DMA_BIDIRECTIONAL);
-		if (writeable)
+	/* CPU mappings must not outlive the pin on the pages */
+	kbase_mem_shrink_cpu_mapping(kctx, reg, 0, alloc->nents);
+
+	for (i = 0; i < alloc->imported.user_buf.nr_pages; i++) {
+		dma_addr_t dma_addr = alloc->imported.user_buf.dma_addrs[i];
+		unsigned long local_size = MIN(size, PAGE_SIZE - offset);
+		unsigned long end = offset + local_size;
+
+		if (writable) {
+			/* Keep CPU writes outside of the imported range, and
+			 * GPU writes inside of it.
+			 */
+			if (offset)
+				dma_sync_single_for_device(dev, dma_addr,
+						offset, dma_dir);
+			if (local_size)
+				dma_sync_single_for_cpu(dev, dma_addr + offset,
+						local_size, dma_dir);
+			if (end < PAGE_SIZE)
+				dma_sync_single_for_device(dev, dma_addr + end,
+						PAGE_SIZE - end, dma_dir);
+		}
+
+		dma_unmap_page_attrs(dev, dma_addr, PAGE_SIZE, dma_dir,
+				DMA_ATTR_SKIP_CPU_SYNC);
+		if (writable)
 			set_page_dirty_lock(pages[i]);
 		put_page(pages[i]);
 		pages[i] = NULL;
 
 		size -= local_size;
+		offset = 0;
 	}
 	alloc->nents = 0;
 }
@@ -4546,9 +4585,8 @@ int kbase_mem_copy_to_pinned_user_pages(struct page **dest_pages,
 	return 0;
 }
 
-struct kbase_mem_phy_alloc *kbase_map_external_resource(
-		struct kbase_context *kctx, struct kbase_va_region *reg,
-		struct mm_struct *locked_mm)
+int kbase_map_external_resource(struct kbase_context *kctx,
+		struct kbase_va_region *reg, struct mm_struct *locked_mm)
 {
 	int err;
 
@@ -4559,14 +4597,14 @@ struct kbase_mem_phy_alloc *kbase_map_external_resource(
 	case KBASE_MEM_TYPE_IMPORTED_USER_BUF: {
 		if ((reg->gpu_alloc->imported.user_buf.mm != locked_mm) &&
 		    (!reg->gpu_alloc->nents))
-			goto exit;
+			return -EINVAL;
 
 		reg->gpu_alloc->imported.user_buf.current_mapping_usage_count++;
 		if (1 == reg->gpu_alloc->imported.user_buf.current_mapping_usage_count) {
 			err = kbase_jd_user_buf_map(kctx, reg);
 			if (err) {
 				reg->gpu_alloc->imported.user_buf.current_mapping_usage_count--;
-				goto exit;
+				return err;
 			}
 		}
 	}
@@ -4574,21 +4612,26 @@ struct kbase_mem_phy_alloc *kbase_map_external_resource(
 	case KBASE_MEM_TYPE_IMPORTED_UMM: {
 		err = kbase_mem_umm_map(kctx, reg);
 		if (err)
-			goto exit;
+			return err;
 		break;
 	}
 	default:
-		goto exit;
+		return -EINVAL;
 	}
 
-	return kbase_mem_phy_alloc_get(reg->gpu_alloc);
-exit:
-	return NULL;
+	/* The region reference keeps reg and its GPU VA until the unmap */
+	kbase_va_region_alloc_get(kctx, reg);
+	kbase_mem_phy_alloc_get(reg->gpu_alloc);
+	return 0;
 }
 
 void kbase_unmap_external_resource(struct kbase_context *kctx,
-		struct kbase_va_region *reg, struct kbase_mem_phy_alloc *alloc)
+		struct kbase_va_region *reg)
 {
+	struct kbase_mem_phy_alloc *alloc = reg->gpu_alloc;
+
+	lockdep_assert_held(&kctx->reg_lock);
+
 	switch (alloc->type) {
 	case KBASE_MEM_TYPE_IMPORTED_UMM: {
 		kbase_mem_umm_unmap(kctx, reg, alloc);
@@ -4598,10 +4641,7 @@ void kbase_unmap_external_resource(struct kbase_context *kctx,
 		alloc->imported.user_buf.current_mapping_usage_count--;
 
 		if (0 == alloc->imported.user_buf.current_mapping_usage_count) {
-			bool writeable = true;
-
-			if (!kbase_is_region_invalid_or_free(reg) &&
-					reg->gpu_alloc == alloc)
+			if (!kbase_is_region_invalid_or_free(reg))
 				kbase_mmu_teardown_pages(
 						kctx->kbdev,
 						&kctx->mmu,
@@ -4609,10 +4649,7 @@ void kbase_unmap_external_resource(struct kbase_context *kctx,
 						kbase_reg_current_backed_size(reg),
 						kctx->as_nr);
 
-			if (reg && ((reg->flags & KBASE_REG_GPU_WR) == 0))
-				writeable = false;
-
-			kbase_jd_user_buf_unmap(kctx, alloc, writeable);
+			kbase_jd_user_buf_unmap(kctx, alloc, reg);
 		}
 	}
 	break;
@@ -4620,6 +4657,7 @@ void kbase_unmap_external_resource(struct kbase_context *kctx,
 	break;
 	}
 	kbase_mem_phy_alloc_put(alloc);
+	kbase_va_region_alloc_put(kctx, reg);
 }
 
 struct kbase_ctx_ext_res_meta *kbase_sticky_resource_acquire(
@@ -4635,7 +4673,7 @@ struct kbase_ctx_ext_res_meta *kbase_sticky_resource_acquire(
 	 * metadata which matches the region which is being acquired.
 	 */
 	list_for_each_entry(walker, &kctx->ext_res_meta_head, ext_res_node) {
-		if (walker->gpu_addr == gpu_addr) {
+		if ((walker->reg->start_pfn << PAGE_SHIFT) == gpu_addr) {
 			meta = walker;
 			meta->ref++;
 			break;
@@ -4659,15 +4697,13 @@ struct kbase_ctx_ext_res_meta *kbase_sticky_resource_acquire(
 
 		/*
 		 * Fill in the metadata object and acquire a reference
-		 * for the physical resource.
+		 * for the physical resource and the region.
 		 */
-		meta->alloc = kbase_map_external_resource(kctx, reg, NULL);
-		meta->ref = 1;
-
-		if (!meta->alloc)
+		if (kbase_map_external_resource(kctx, reg, NULL))
 			goto fail_map;
 
-		meta->gpu_addr = reg->start_pfn << PAGE_SHIFT;
+		meta->reg = reg;
+		meta->ref = 1;
 
 		list_add(&meta->ext_res_node, &kctx->ext_res_meta_head);
 	}
@@ -4692,7 +4728,7 @@ find_sticky_resource_meta(struct kbase_context *kctx, u64 gpu_addr)
 	 * metadata which matches the region which is being released.
 	 */
 	list_for_each_entry(walker, &kctx->ext_res_meta_head, ext_res_node)
-		if (walker->gpu_addr == gpu_addr)
+		if ((walker->reg->start_pfn << PAGE_SHIFT) == gpu_addr)
 			return walker;
 
 	return NULL;
@@ -4701,14 +4737,8 @@ find_sticky_resource_meta(struct kbase_context *kctx, u64 gpu_addr)
 static void release_sticky_resource_meta(struct kbase_context *kctx,
 		struct kbase_ctx_ext_res_meta *meta)
 {
-	struct kbase_va_region *reg;
-
-	/* Drop the physical memory reference and free the metadata. */
-	reg = kbase_region_tracker_find_region_enclosing_address(
-			kctx,
-			meta->gpu_addr);
-
-	kbase_unmap_external_resource(kctx, reg, meta->alloc);
+	/* Drop the references and free the metadata. */
+	kbase_unmap_external_resource(kctx, meta->reg);
 	list_del(&meta->ext_res_node);
 	kfree(meta);
 }

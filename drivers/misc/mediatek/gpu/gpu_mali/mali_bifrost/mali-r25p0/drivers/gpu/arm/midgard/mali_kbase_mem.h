@@ -1757,21 +1757,21 @@ bool kbase_has_exec_va_zone(struct kbase_context *kctx);
  * @reg:               The region to map.
  * @locked_mm:         The mm_struct which has been locked for this operation.
  *
- * Return: The physical allocation which backs the region on success or NULL
- * on failure.
+ * On success, a reference is held on the region and on its physical allocation
+ * until kbase_unmap_external_resource() is called.
+ *
+ * Return: 0 on success or a negative error code on failure.
  */
-struct kbase_mem_phy_alloc *kbase_map_external_resource(
-		struct kbase_context *kctx, struct kbase_va_region *reg,
-		struct mm_struct *locked_mm);
+int kbase_map_external_resource(struct kbase_context *kctx,
+		struct kbase_va_region *reg, struct mm_struct *locked_mm);
 
 /**
  * kbase_unmap_external_resource - Unmap an external resource from the GPU.
  * @kctx:  kbase context.
- * @reg:   The region to unmap or NULL if it has already been released.
- * @alloc: The physical allocation being unmapped.
+ * @reg:   The region to unmap, may be freed by this call.
  */
 void kbase_unmap_external_resource(struct kbase_context *kctx,
-		struct kbase_va_region *reg, struct kbase_mem_phy_alloc *alloc);
+		struct kbase_va_region *reg);
 
 
 /**
