@@ -1417,12 +1417,12 @@ static int __init mtkts_btspdchg_init(void)
 		mtkts_btspdchg_dprintk(
 			"[%s]: mkdir /proc/driver/thermal failed\n", __func__);
 	} else {
-		entry = proc_create("tzbtspa", 0664, mtkts_btspdchg_dir,
+		entry = proc_create("tzbtspdchg", 0664, mtkts_btspdchg_dir,
 				&mtkts_btspdchg_fops);
 		if (entry)
 			proc_set_user(entry, uid, gid);
 
-		entry = proc_create("tzbtspa_param", 0664, mtkts_btspdchg_dir,
+		entry = proc_create("tzbtspdchg_param", 0664, mtkts_btspdchg_dir,
 				&mtkts_btspdchg_param_fops);
 		if (entry)
 			proc_set_user(entry, uid, gid);

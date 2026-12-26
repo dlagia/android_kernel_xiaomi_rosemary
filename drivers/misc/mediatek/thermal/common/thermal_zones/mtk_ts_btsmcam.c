@@ -1415,12 +1415,12 @@ static int __init mtkts_btsmcam_init(void)
 		mtkts_btsmcam_dprintk(
 			"[%s]: mkdir /proc/driver/thermal failed\n", __func__);
 	} else {
-		entry = proc_create("tzbtspa", 0664, mtkts_btsmcam_dir,
+		entry = proc_create("tzbtsmcam", 0664, mtkts_btsmcam_dir,
 				&mtkts_btsmcam_fops);
 		if (entry)
 			proc_set_user(entry, uid, gid);
 
-		entry = proc_create("tzbtspa_param", 0664, mtkts_btsmcam_dir,
+		entry = proc_create("tzbtsmcam_param", 0664, mtkts_btsmcam_dir,
 				&mtkts_btsmcam_param_fops);
 		if (entry)
 			proc_set_user(entry, uid, gid);
