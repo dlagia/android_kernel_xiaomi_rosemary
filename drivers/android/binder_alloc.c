@@ -383,7 +383,8 @@ static void debug_low_async_space_locked(struct binder_alloc *alloc, int pid)
 	if (num_buffers > 100 || total_alloc_size > alloc->buffer_size / 4) {
 
 		/* trigger aee kernel exception and get native backtrace */
-		debug_task = get_pid_task(find_vpid(pid), PIDTYPE_PID);
+		rcu_read_lock();
+		debug_task = pid_task(find_vpid(pid), PIDTYPE_PID);
 		if (debug_task) {
 			bool is_netd = false;
 			struct task_struct *t;
@@ -398,7 +399,7 @@ static void debug_low_async_space_locked(struct binder_alloc *alloc, int pid)
 			}
 
 			if (!is_netd) {
-				put_task_struct(debug_task);
+				rcu_read_unlock();
 				return;
 			}
 
@@ -413,8 +414,8 @@ static void debug_low_async_space_locked(struct binder_alloc *alloc, int pid)
  *				"\nCRDISPATCH_KEY:netd binder issue");
  * #endif
  */
-			put_task_struct(debug_task);
 		}
+		rcu_read_unlock();
 	}
 }
 
