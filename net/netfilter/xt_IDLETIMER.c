@@ -198,7 +198,7 @@ static ssize_t idletimer_tg_show(struct device *dev,
 		return sprintf(buf, "%u\n",
 			       jiffies_to_msecs(expires - now) / 1000);
 
-	if (timer->send_nl_msg)
+	if (timer && timer->send_nl_msg)
 		return sprintf(buf, "0 %d\n",
 			jiffies_to_msecs(now - expires) / 1000);
 	else
@@ -473,22 +473,27 @@ static void idletimer_tg_destroy(const struct xt_tgdtor_param *par)
 
 	mutex_lock(&list_mutex);
 
-	if (--info->timer->refcnt == 0) {
-		pr_debug("deleting timer %s\n", info->label);
-
-		list_del(&info->timer->entry);
-		del_timer_sync(&info->timer->timer);
-		sysfs_remove_file(idletimer_tg_kobj, &info->timer->attr.attr);
-		unregister_pm_notifier(&info->timer->pm_nb);
-		cancel_work_sync(&info->timer->work);
-		kfree(info->timer->attr.attr.name);
-		kfree(info->timer);
-	} else {
+	if (--info->timer->refcnt > 0) {
 		pr_debug("decreased refcnt of timer %s to %u\n",
-		info->label, info->timer->refcnt);
+			 info->label, info->timer->refcnt);
+		mutex_unlock(&list_mutex);
+		return;
 	}
 
+	pr_debug("deleting timer %s\n", info->label);
+
+	list_del(&info->timer->entry);
+	/* sysfs_remove_file() waits for idletimer_tg_show(), which takes
+	 * list_mutex
+	 */
 	mutex_unlock(&list_mutex);
+
+	del_timer_sync(&info->timer->timer);
+	sysfs_remove_file(idletimer_tg_kobj, &info->timer->attr.attr);
+	unregister_pm_notifier(&info->timer->pm_nb);
+	cancel_work_sync(&info->timer->work);
+	kfree(info->timer->attr.attr.name);
+	kfree(info->timer);
 }
 
 static struct xt_target idletimer_tg __read_mostly = {
