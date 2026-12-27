@@ -830,6 +830,8 @@ static int ccmni_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 		}
 
 		ctlb_irat = ccmni_ctl_blk[md_id_irat];
+		if (!ctlb_irat)
+			return -EINVAL;
 		if (ccmni->index >= ctlb_irat->ccci_ops->ccmni_num) {
 			CCMNI_PR_DBG(md_id,
 			"SIOCSCCMNICFG: %s iRAT(MD%d->MD%d) fail,index(%d)>max_num(%d)\n",
@@ -991,7 +993,7 @@ static int ccmni_ioctl(struct net_device *dev, struct ifreq *ifr, int cmd)
 		CCMNI_INF_MSG(ccmni->md_id,
 			"SIOCACKPRIO: ack_prio_en=%d, ccmni0_ack_en=%d\n",
 			ifr->ifr_ifru.ifru_ivalue,
-			ctlb->ccmni_inst[i]->ack_prio_en);
+			ctlb->ccmni_inst[0]->ack_prio_en);
 		break;
 
 	case SIOPUSHPENDING:
