@@ -1799,8 +1799,11 @@ static int _copy_layer_info_from_disp(struct disp_layer_info *disp_info_user,
 	unsigned long int layer_size = 0;
 	int ret = 0, layer_num = 0;
 
-	if (l_info->layer_num[disp_idx] <= 0)
-		return -EFAULT;
+	if (l_info->layer_num[disp_idx] <= 0) {
+		/* still the user pointer, nothing to copy or free */
+		l_info->input_config[disp_idx] = NULL;
+		return 0;
+	}
 
 	layer_num = l_info->layer_num[disp_idx];
 	layer_size = sizeof(struct layer_config) * layer_num;
@@ -1818,6 +1821,8 @@ static int _copy_layer_info_from_disp(struct disp_layer_info *disp_info_user,
 				   layer_size)) {
 			pr_info("[DISP][FB]: copy_to_user failed! line:%d\n",
 				__LINE__);
+			kfree(l_info->input_config[disp_idx]);
+			l_info->input_config[disp_idx] = NULL;
 			return -EFAULT;
 		}
 	}
@@ -1827,10 +1832,19 @@ static int _copy_layer_info_from_disp(struct disp_layer_info *disp_info_user,
 
 int set_disp_info(struct disp_layer_info *disp_info_user, int debug_mode)
 {
+	int ret;
+
 	memcpy(&layering_info, disp_info_user, sizeof(struct disp_layer_info));
 
-	_copy_layer_info_from_disp(disp_info_user, debug_mode, 0);
-	_copy_layer_info_from_disp(disp_info_user, debug_mode, 1);
+	ret = _copy_layer_info_from_disp(disp_info_user, debug_mode, 0);
+	if (ret)
+		return ret;
+	ret = _copy_layer_info_from_disp(disp_info_user, debug_mode, 1);
+	if (ret) {
+		kfree(layering_info.input_config[0]);
+		layering_info.input_config[0] = NULL;
+		return ret;
+	}
 
 	l_rule_info->disp_path = HRT_PATH_UNKNOWN;
 	return 0;
