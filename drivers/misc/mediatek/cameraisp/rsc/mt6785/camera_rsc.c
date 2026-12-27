@@ -1506,6 +1506,13 @@ static signed int RSC_WriteReg(struct RSC_REG_IO_STRUCT *pRegIo)
 		LOG_DBG("Data(0x%p), Count(%d)\n", (pRegIo->pData),
 							(pRegIo->Count));
 
+	if ((pRegIo->pData == NULL) || (pRegIo->Count == 0) ||
+	    (pRegIo->Count > (RSC_REG_RANGE>>2))) {
+		LOG_ERR("ERROR: pRegIo->pData is NULL or Count:%d\n",
+								pRegIo->Count);
+		Ret = -EFAULT;
+		goto EXIT;
+	}
 	pData = kmalloc((pRegIo->Count) * sizeof(struct RSC_REG_STRUCT),
 								GFP_ATOMIC);
 	if (pData == NULL) {
@@ -1516,12 +1523,6 @@ static signed int RSC_WriteReg(struct RSC_REG_IO_STRUCT *pRegIo)
 		goto EXIT;
 	}
 	/*  */
-	if ((pRegIo->pData == NULL) || (pRegIo->Count == 0)) {
-		LOG_ERR("ERROR: pRegIo->pData is NULL or Count:%d\n",
-								pRegIo->Count);
-		Ret = -EFAULT;
-		goto EXIT;
-	}
 	if (copy_from_user
 	    (pData, (void __user *)(pRegIo->pData),
 			pRegIo->Count * sizeof(struct RSC_REG_STRUCT)) != 0) {
