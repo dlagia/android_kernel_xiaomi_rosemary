@@ -1897,6 +1897,9 @@ static inline int adopt_CAMERA_HW_FeatureControl(void *pBuf)
 					   sizeof(kal_uint8) * u4RegLen)) {
 				PK_PR_ERR(
 				"[CAMERA_HW]ERROR: copy from user fail\n");
+				kfree(pReg);
+				kfree(pFeaturePara);
+				return -EFAULT;
 			}
 			*(((kal_uint8 *)pReg) + u4RegLen) = index;
 
@@ -1929,7 +1932,7 @@ static inline int adopt_CAMERA_HW_FeatureControl(void *pBuf)
 
 				if (pData == NULL) {
 					kfree(pFeaturePara);
-					PK_DBG("No color data %d\n");
+					PK_DBG("No color data\n");
 					return -ENOMEM;
 				}
 				memset(pData, 0x0,
