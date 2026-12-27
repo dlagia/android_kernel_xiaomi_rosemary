@@ -210,6 +210,8 @@ static ssize_t lightsecondary_store_cali(struct device *dev, struct device_attri
 	if (err < 0)
 		pr_err("lightsecondary set cali err %d\n", err);
 
+	vfree(cali_buf);
+
 	return count;
 }
 
