@@ -74,7 +74,6 @@ struct sdesc {
 /*isr work management*/
 struct ap_task_manage_t {
 	struct workqueue_struct *ApTaskWorkQueue;
-	struct mutex ApTaskMutex;
 	struct list_head ApTskWorkList;
 };
 
@@ -268,11 +267,6 @@ ISR_EXIT:
 	return IRQ_HANDLED;
 }
 
-static void ccu_ap_task_mgr_init(void)
-{
-	mutex_init(&ap_task_manage.ApTaskMutex);
-}
-
 int ccu_init_hw(struct ccu_device_s *device)
 {
 	int ret = 0, n;
@@ -302,7 +296,6 @@ int ccu_init_hw(struct ccu_device_s *device)
 	ccuInfo.IsI2cPoweredOn = 0;
 	ccuInfo.IsI2cPowerDisabling = 0;
 	/**/
-	ccu_ap_task_mgr_init();
 
 	ccu_base = (uint64_t)device->ccu_base;
 	camsys_base = (uint64_t)device->camsys_base;
@@ -686,12 +679,7 @@ int ccu_waitirq(struct CCU_WAIT_IRQ_STRUCT *WaitIrq)
 		/*if(task_count_temp == 0)*/
 		/*{*/
 
-		mutex_unlock(&ap_task_manage.ApTaskMutex);
-		LOG_DBG("unlock ApTaskMutex\n");
 		wait_event_interruptible(ccuInfo.WaitQueueHead, bWaitCond);
-		LOG_DBG("accuiring ApTaskMutex\n");
-		mutex_lock(&ap_task_manage.ApTaskMutex);
-		LOG_DBG("got ApTaskMutex\n");
 		/*}*/
 		/*else*/
 		/*{*/
@@ -739,13 +727,8 @@ int ccu_AFwaitirq(struct CCU_WAIT_IRQ_STRUCT *WaitIrq, int tg_num)
 		/*if(task_count_temp == 0)*/
 		/*{*/
 
-		mutex_unlock(&ap_task_manage.ApTaskMutex);
-		LOG_DBG("unlock ApTaskMutex\n");
 		wait_event_interruptible(ccuInfo.AFWaitQueueHead[tg_num-1],
 			AFbWaitCond[tg_num-1]);
-		LOG_DBG("accuiring ApTaskMutex\n");
-		mutex_lock(&ap_task_manage.ApTaskMutex);
-		LOG_DBG("got ApTaskMutex\n");
 		/*}*/
 		/*else*/
 		/*{*/
