@@ -35,6 +35,8 @@
 #include <linux/slab.h>
 #include <linux/list.h>
 #include <linux/mutex.h>
+#include <linux/bitmap.h>
+#include <linux/rcupdate.h>
 #include <linux/hardirq.h>
 #include <linux/sched.h>
 #include <linux/debugfs.h>
@@ -138,6 +140,8 @@ static int bmmprofile_init_buffer;
 static DEFINE_MUTEX(mmprofile_buffer_init_mutex);
 static DEFINE_MUTEX(mmprofile_regtable_mutex);
 static DEFINE_MUTEX(mmprofile_meta_buffer_mutex);
+/* Protects mmprofile_dump_block between concurrent debugfs readers. */
+static DEFINE_MUTEX(mmprofile_dump_mutex);
 static struct mmprofile_event_t *p_mmprofile_ring_buffer;
 #ifdef MTK_MMP_LAYER_DUMP
 static unsigned char *p_mmprofile_meta_buffer;
@@ -298,6 +302,8 @@ void mmprofile_get_dump_buffer(unsigned int start, unsigned long *p_addr,
 						pos, src_pos);
 					pr_info("region_pos=0x%x, block_pos=0x%x\n",
 						region_pos, block_pos);
+					mutex_unlock(&mmprofile_regtable_mutex);
+					*p_size = 0;
 					return;
 				}
 				copy_size =
@@ -361,6 +367,10 @@ static void mmprofile_init_buffer(void)
 		return;
 	} else
 		bmmprofile_init_buffer = 0;
+
+	/* Wait for mmprofile_log_int() before the old buffer is freed. */
+	if (p_mmprofile_ring_buffer)
+		synchronize_sched();
 
 	/* Initialize */
 	/* Allocate memory. */
@@ -832,6 +842,13 @@ static void mmprofile_log_int(mmp_event event, enum mmp_log_type type,
 	 */
 	if (unlikely(event < 2))
 		return;
+
+	/* Pairs with synchronize_sched() in mmprofile_init_buffer(). */
+	preempt_disable_notrace();
+	if (!is_mmp_valid(event)) {
+		preempt_enable_notrace();
+		return;
+	}
 	index = (atomic_inc_return((atomic_t *)
 			&(mmprofile_globals.write_pointer)) - 1)
 	    % (mmprofile_globals.buffer_size_record);
@@ -843,6 +860,7 @@ static void mmprofile_log_int(mmp_event event, enum mmp_log_type type,
 		pr_info("buffer_size_record:0x%x,new_buffer_size_record:0x%x\n",
 			mmprofile_globals.buffer_size_record,
 			mmprofile_globals.new_buffer_size_record);
+		preempt_enable_notrace();
 		return;
 	}
 	lock = atomic_inc_return((atomic_t *)
@@ -869,6 +887,7 @@ static void mmprofile_log_int(mmp_event event, enum mmp_log_type type,
 				pr_info("buf_size:0x%x,new_buf_size:0x%x\n",
 					mmprofile_globals.buffer_size_record,
 				mmprofile_globals.new_buffer_size_record);
+				preempt_enable_notrace();
 				return;
 			}
 			lock =
@@ -901,6 +920,7 @@ static void mmprofile_log_int(mmp_event event, enum mmp_log_type type,
 		p_event->id = 0;
 		p_event->lock = 0;
 	}
+	preempt_enable_notrace();
 
 	if ((mmprofile_globals.event_state[event] & MMP_EVENT_STATE_FTRACE)
 	    || (type & MMPROFILE_FLAG_SYSTRACE)) {
@@ -1150,19 +1170,33 @@ void mmprofile_enable_event(mmp_event event, long enable)
 }
 EXPORT_SYMBOL(mmprofile_enable_event);
 
+/*
+ * An event is always registered after its parent, so one pass over the list
+ * reaches every descendant. Recursion depth would be controlled by user space.
+ */
 void mmprofile_enable_ftrace_event_recursive(mmp_event event, long enable,
 	long ftrace)
 {
-	mmp_event index;
+	DECLARE_BITMAP(selected, MMPROFILE_MAX_EVENT_COUNT);
+	mmp_event index = MMP_ROOT_EVENT;
 	struct mmprofile_regtable_t *p_regtable;
 
-	index = MMP_ROOT_EVENT;
 	mmprofile_enable_ftrace_event(event, enable, ftrace);
-	list_for_each_entry(p_regtable, &(mmprofile_regtable.list), list) {
-		if (p_regtable->event_info.parent_id != event)
-			continue;
-		mmprofile_enable_ftrace_event_recursive(index, enable, ftrace);
+	if (event >= MMPROFILE_MAX_EVENT_COUNT)
+		return;
 
+	bitmap_zero(selected, MMPROFILE_MAX_EVENT_COUNT);
+	__set_bit(event, selected);
+	list_for_each_entry(p_regtable, &(mmprofile_regtable.list), list) {
+		mmp_event parent = p_regtable->event_info.parent_id;
+
+		if (index >= MMPROFILE_MAX_EVENT_COUNT)
+			break;
+		if (parent < MMPROFILE_MAX_EVENT_COUNT &&
+		    test_bit(parent, selected)) {
+			__set_bit(index, selected);
+			mmprofile_enable_ftrace_event(index, enable, ftrace);
+		}
 		index++;
 	}
 }
@@ -1170,17 +1204,7 @@ EXPORT_SYMBOL(mmprofile_enable_ftrace_event_recursive);
 
 void mmprofile_enable_event_recursive(mmp_event event, long enable)
 {
-	mmp_event index;
-	struct mmprofile_regtable_t *p_regtable;
-
-	index = MMP_ROOT_EVENT;
-	mmprofile_enable_event(event, enable);
-	list_for_each_entry(p_regtable, &(mmprofile_regtable.list), list) {
-		if (p_regtable->event_info.parent_id == event)
-			mmprofile_enable_event_recursive(index, enable);
-
-		index++;
-	}
+	mmprofile_enable_ftrace_event_recursive(event, enable, 0);
 }
 EXPORT_SYMBOL(mmprofile_enable_event_recursive);
 
@@ -1555,8 +1579,11 @@ static ssize_t mmprofile_dbgfs_buffer_read(struct file *file, char __user *buf,
 		backup_state = mmprofile_globals.start;
 		mmprofile_force_start(0);
 	}
+	mutex_lock(&mmprofile_dump_mutex);
 	while (size > 0) {
+		mutex_lock(&mmprofile_buffer_init_mutex);
 		mmprofile_get_dump_buffer(*ppos, &addr, &copy_size);
+		mutex_unlock(&mmprofile_buffer_init_mutex);
 		if (copy_size == 0) {
 			if (backup_state)
 				mmprofile_force_start(1);
@@ -1577,6 +1604,7 @@ static ssize_t mmprofile_dbgfs_buffer_read(struct file *file, char __user *buf,
 		*ppos += copy_size;
 		total_copy += copy_size;
 	}
+	mutex_unlock(&mmprofile_dump_mutex);
 	return total_copy;
 }
 
@@ -2304,8 +2332,13 @@ static long mmprofile_ioctl_compat(struct file *file, unsigned int cmd,
 
 static int mmprofile_mmap(struct file *file, struct vm_area_struct *vma)
 {
-	unsigned int pos = 0;
+	unsigned long pos = 0;
 	unsigned int i = 0;
+	int ret = 0;
+
+	/* The profiling buffers are read-only for user space. */
+	vma->vm_flags &= ~(VM_WRITE | VM_MAYWRITE);
+	vma->vm_page_prot = PAGE_READONLY;
 
 	if (mmprofile_globals.selected_buffer == MMPROFILE_GLOBALS_BUFFER) {
 
@@ -2328,27 +2361,29 @@ static int mmprofile_mmap(struct file *file, struct vm_area_struct *vma)
 	} else if (mmprofile_globals.selected_buffer ==
 		MMPROFILE_PRIMARY_BUFFER) {
 
-		/* check user space buffer length */
-		if ((vma->vm_end - vma->vm_start) !=
-			mmprofile_globals.buffer_size_bytes)
-			return -EINVAL;
-
 		mmprofile_init_buffer();
 
+		mutex_lock(&mmprofile_buffer_init_mutex);
+		/* check user space buffer length */
 		if (!bmmprofile_init_buffer)
-			return -EAGAIN;
+			ret = -EAGAIN;
+		else if ((vma->vm_end - vma->vm_start) !=
+			mmprofile_globals.buffer_size_bytes)
+			ret = -EINVAL;
 
+		/*
+		 * vm_insert_page() takes a page reference, so the pages stay
+		 * valid for this mapping when the buffer is resized.
+		 */
 		pos = vma->vm_start;
-
-		for (i = 0; i < mmprofile_globals.buffer_size_bytes;
+		for (i = 0; !ret && i < mmprofile_globals.buffer_size_bytes;
 		     i += PAGE_SIZE, pos += PAGE_SIZE) {
-			if (remap_pfn_range
-			    (vma, pos,
-					vmalloc_to_pfn((void *)((unsigned long)
-					p_mmprofile_ring_buffer + i)),
-			     PAGE_SIZE, PAGE_READONLY))
-				return -EAGAIN;
+			if (vm_insert_page(vma, pos, vmalloc_to_page(
+				(unsigned char *)p_mmprofile_ring_buffer + i)))
+				ret = -EAGAIN;
 		}
+		mutex_unlock(&mmprofile_buffer_init_mutex);
+		return ret;
 	} else
 		return -EINVAL;
 	return 0;
