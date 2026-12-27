@@ -1472,8 +1472,9 @@ uint32_t wmmDumpActiveTspecs(struct ADAPTER *prAdapter, uint8_t *pucBuffer,
 		if (prTspec->eState != QOS_TS_ACTIVE)
 			continue;
 		if (u2BufferLen > 0 && pucBuffer) {
-			i4BytesWritten += kalSnprintf(
-				pucBuffer + i4BytesWritten, u2BufferLen,
+			i4BytesWritten += kalScnprintf(
+				pucBuffer + i4BytesWritten,
+				u2BufferLen - i4BytesWritten,
 				"Tid %d, AC %d, Dir %d, Uapsd %d, MediumTime %d, PhyRate %u\n",
 				ucTid, prTspec->eAC, prTspec->eDir,
 				prTspec->fgUapsd, prTspec->u2MediumTime,
@@ -1493,8 +1494,9 @@ uint32_t wmmDumpActiveTspecs(struct ADAPTER *prAdapter, uint8_t *pucBuffer,
 			aisGetStaRecOfAP(prAdapter, ucBssIndex);
 
 		if (prStaRec) {
-			i4BytesWritten += kalSnprintf(
-				pucBuffer + i4BytesWritten, u2BufferLen,
+			i4BytesWritten += kalScnprintf(
+				pucBuffer + i4BytesWritten,
+				u2BufferLen - i4BytesWritten,
 				"\nACM status for AP "MACSTR
 				":\nBE %d; BK %d; VI %d; VO %d\n",
 				MAC2STR(prStaRec->aucMacAddr),
@@ -1503,8 +1505,9 @@ uint32_t wmmDumpActiveTspecs(struct ADAPTER *prAdapter, uint8_t *pucBuffer,
 				prStaRec->afgAcmRequired[ACI_VI],
 				prStaRec->afgAcmRequired[ACI_VO]);
 		} else
-			i4BytesWritten += kalSnprintf(
-				pucBuffer + i4BytesWritten, u2BufferLen, "%s\n",
+			i4BytesWritten += kalScnprintf(
+				pucBuffer + i4BytesWritten,
+				u2BufferLen - i4BytesWritten, "%s\n",
 				"Didn't connect to a AP");
 	}
 	return (uint32_t)i4BytesWritten;

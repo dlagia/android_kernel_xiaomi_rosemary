@@ -3893,9 +3893,9 @@ void wlanGetParseConfig(struct ADAPTER *prAdapter)
 	wlanCfgInit(prAdapter, NULL, 0, 0);
 	pucConfigBuf = (uint8_t *) kalMemAlloc(
 			       WLAN_CFG_FILE_BUF_SIZE, VIR_MEM_TYPE);
-	kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 	u4ConfigReadLen = 0;
 	if (pucConfigBuf) {
+		kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 		if (kalRequestFirmware("wifi_sigma.cfg", pucConfigBuf,
 			   WLAN_CFG_FILE_BUF_SIZE, &u4ConfigReadLen,
 			   prAdapter->prGlueInfo->prDev) == 0) {
@@ -3935,9 +3935,9 @@ void wlanGetConfig(struct ADAPTER *prAdapter)
 	wlanCfgInit(prAdapter, NULL, 0, 0);
 	pucConfigBuf = (uint8_t *) kalMemAlloc(
 			       WLAN_CFG_FILE_BUF_SIZE, VIR_MEM_TYPE);
-	kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 	u4ConfigReadLen = 0;
 	if (pucConfigBuf) {
+		kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 		if (kalRequestFirmware("wifi_sigma.cfg", pucConfigBuf,
 			   WLAN_CFG_FILE_BUF_SIZE, &u4ConfigReadLen,
 			   prAdapter->prGlueInfo->prDev) == 0) {
@@ -4259,6 +4259,7 @@ uint32_t wlanServiceInit(struct GLUE_INFO *prGlueInfo)
 	}
 
 	prServiceTest = (struct service_test *)prGlueInfo->rService.serv_handle;
+	kalMemZero(prServiceTest, sizeof(struct service_test));
 	prServiceTest->test_winfo
 		= kalMemAlloc(sizeof(struct test_wlan_info), VIR_MEM_TYPE);
 	if (prServiceTest->test_winfo == NULL) {
@@ -4349,6 +4350,7 @@ label_exit:
 
 		kalMemFree(prGlueInfo->rService.serv_handle, VIR_MEM_TYPE,
 			sizeof(struct service_test));
+		prGlueInfo->rService.serv_handle = NULL;
 	}
 
 	return WLAN_STATUS_FAILURE;
@@ -4360,7 +4362,7 @@ uint32_t wlanServiceExit(struct GLUE_INFO *prGlueInfo)
 
 	DBGLOG(INIT, TRACE, "%s enter\n", __func__);
 
-	if (prGlueInfo == NULL)
+	if (prGlueInfo == NULL || prGlueInfo->rService.serv_handle == NULL)
 		return WLAN_STATUS_FAILURE;
 
 	rStatus = mt_agent_exit_service(&prGlueInfo->rService);

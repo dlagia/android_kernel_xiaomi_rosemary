@@ -6127,8 +6127,8 @@ void txPwrCtrlCfgFileToList(struct ADAPTER *prAdapter)
 
 	pucConfigBuf = (uint8_t *)kalMemAlloc(WLAN_CFG_FILE_BUF_SIZE,
 					      VIR_MEM_TYPE);
-	kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 	if (pucConfigBuf) {
+		kalMemZero(pucConfigBuf, WLAN_CFG_FILE_BUF_SIZE);
 		if (kalRequestFirmware("txpowerctrl.cfg", pucConfigBuf,
 		    WLAN_CFG_FILE_BUF_SIZE, &u4ConfigReadLen,
 		    prAdapter->prGlueInfo->prDev) == 0) {
