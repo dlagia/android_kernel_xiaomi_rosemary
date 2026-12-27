@@ -295,6 +295,25 @@ static s_int32 get_param_and_shift_buf(
 	return SERV_STATUS_SUCCESS;
 }
 
+/* band_idx selects serv_test->test_config[], never trust the frame */
+static s_int32 get_band_idx_and_shift_buf(u_char **buf, u_char *out)
+{
+	s_int32 ret = get_param_and_shift_buf(TRUE, sizeof(u_int32), buf, out);
+
+	if (ret == SERV_STATUS_SUCCESS &&
+	    *(u_int32 *)out >= TEST_DBDC_BAND_NUM)
+		*(u_int32 *)out = TEST_DBDC_BAND0;
+
+	return ret;
+}
+
+/* number of u_int32 left in the frame from data on */
+static u_int32 hqa_frame_dw_left(struct hqa_frame *hqa_frame, u_char *data)
+{
+	return (hqa_frame->data + sizeof(hqa_frame->data) - data) /
+		sizeof(u_int32);
+}
+
 static s_int32 update_hqa_frame(
 	struct hqa_frame *hqa_frame, s_int32 length, s_int32 status)
 {
@@ -371,8 +390,7 @@ static s_int32 hqa_set_tx_path(
 				&data, (u_char *)&value);
 		tx_ant = value;
 		/* band index */
-		get_param_and_shift_buf(TRUE, sizeof(value),
-				&data, (u_char *)&value);
+		get_band_idx_and_shift_buf(&data, (u_char *)&value);
 		band_idx = value;
 
 		/* Set Band idx */
@@ -423,8 +441,7 @@ static s_int32 hqa_set_rx_path(
 				&data, (u_char *)&value);
 		rx_ant = value;
 		/* band index */
-		get_param_and_shift_buf(TRUE, sizeof(value),
-				&data, (u_char *)&value);
+		get_band_idx_and_shift_buf(&data, (u_char *)&value);
 		band_idx = value;
 
 		/* Set Band idx */
@@ -471,8 +488,7 @@ static s_int32 hqa_set_tx_power_ext(
 	/* Request format type */
 	get_param_and_shift_buf(TRUE, sizeof(power),
 				&data, (u_char *)&power);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(channel),
 				&data, (u_char *)&channel);
 	get_param_and_shift_buf(TRUE, sizeof(ch_band),
@@ -818,8 +834,7 @@ static s_int32 hqa_cal_bypass(
 	/* Request format type */
 	get_param_and_shift_buf(TRUE, sizeof(item),
 				&data, (u_char *)&item);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	/* Set parameters */
 	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
@@ -845,8 +860,7 @@ static s_int32 hqa_set_rx_vector_idx(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(group1),
 				&data, (u_char *)&group1);
 	get_param_and_shift_buf(TRUE, sizeof(group2),
@@ -872,8 +886,7 @@ static s_int32 hqa_set_fagc_rssi_path(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(fagc_path),
 				&data, (u_char *)&fagc_path);
 
@@ -1004,13 +1017,11 @@ static s_int32 hqa_mac_bbp_reg_bulk_read(
 	get_param_and_shift_buf(TRUE, sizeof(test_regs->cr_num),
 				&data, (u_char *)&test_regs->cr_num);
 
-	/* Allocate cr_val memory */
-	cr_total_len = test_regs->cr_num << 2;
-	ret = sys_ad_alloc_mem((u_char **)&test_regs->cr_val, cr_total_len);
-	if (ret) {
+	if (test_regs->cr_num > 371) {
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: allocate register memory fail\n", __func__));
-		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
+			("%s: requested len is longer, make it smaller\n",
+			__func__));
+		ret = SERV_STATUS_AGENT_INVALID_LEN;
 
 		/* Update hqa_frame with response: status (2 bytes) */
 		update_hqa_frame(hqa_frame, 2, ret);
@@ -1018,11 +1029,13 @@ static s_int32 hqa_mac_bbp_reg_bulk_read(
 		return ret;
 	}
 
-	if (test_regs->cr_num > 371) {
+	/* Allocate cr_val memory */
+	cr_total_len = test_regs->cr_num << 2;
+	ret = sys_ad_alloc_mem((u_char **)&test_regs->cr_val, cr_total_len);
+	if (ret) {
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
-			("%s: requested len is longer, make it smaller\n",
-			__func__));
-		ret = SERV_STATUS_AGENT_INVALID_LEN;
+			("%s: allocate register memory fail\n", __func__));
+		ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 
 		/* Update hqa_frame with response: status (2 bytes) */
 		update_hqa_frame(hqa_frame, 2, ret);
@@ -1073,6 +1086,19 @@ static s_int32 hqa_rf_reg_bulk_read(
 	get_param_and_shift_buf(TRUE, sizeof(u_int32),
 				&data, (u_char *)&test_regs->cr_num);
 
+	if (test_regs->cr_num >
+	    (sizeof(hqa_frame->data) - 2) / sizeof(u_int32)) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: requested len is longer, make it smaller\n",
+			__func__));
+		ret = SERV_STATUS_AGENT_INVALID_LEN;
+
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2, ret);
+
+		return ret;
+	}
+
 	/* Allocate cr_val memory */
 	cr_total_len = test_regs->cr_num << 2;
 	ret = sys_ad_alloc_mem((u_char **)&test_regs->cr_val, cr_total_len);
@@ -1121,6 +1147,18 @@ static s_int32 hqa_rf_reg_bulk_write(
 				&data, (u_char *)&test_regs->cr_addr);
 	get_param_and_shift_buf(TRUE, sizeof(u_int32),
 				&data, (u_char *)&test_regs->cr_num);
+
+	if (test_regs->cr_num > hqa_frame_dw_left(hqa_frame, data)) {
+		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
+			("%s: requested len is longer, make it smaller\n",
+			__func__));
+		ret = SERV_STATUS_AGENT_INVALID_LEN;
+
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2, ret);
+
+		return ret;
+	}
 
 	/* Allocate cr_val memory */
 	cr_total_len = test_regs->cr_num << 2;
@@ -1305,7 +1343,8 @@ static s_int32 hqa_read_bulk_eeprom(
 		("%s: offset=0x%04x, length=%d\n", __func__, offset, length));
 
 	/* Update hqa_frame with response: status (2 bytes) */
-	if (offset + length <= eeprom_size)
+	if (offset + length <= eeprom_size &&
+	    length <= sizeof(hqa_frame->data) - 2)
 		memcpy_eeprom(hqa_frame->data + 2,
 			(u_char *)test_eprms->value + offset, length);
 	else {
@@ -1341,6 +1380,15 @@ static s_int32 hqa_write_bulk_eeprom(
 
 	/* Allocate value memory */
 	eeprom_size = serv_test->test_winfo->chip_cap.efuse_size;
+	if ((test_eprms->offset & ~0x1) + test_eprms->length > eeprom_size ||
+	    test_eprms->length > sizeof(hqa_frame->data) - 4) {
+		ret = SERV_STATUS_AGENT_INVALID_LEN;
+
+		/* Update hqa_frame with response: status (2 bytes) */
+		update_hqa_frame(hqa_frame, 2, ret);
+
+		return ret;
+	}
 	ret = sys_ad_alloc_mem((u_char **)&test_eprms->value, eeprom_size);
 	if (ret) {
 		SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_ERROR,
@@ -1433,8 +1481,7 @@ static s_int32 hqa_get_tx_power(
 	/* Request format type */
 	get_param_and_shift_buf(TRUE, sizeof(channel),
 				&data, (u_char *)&channel);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(ch_band),
 				&data, (u_char *)&ch_band);
 	get_param_and_shift_buf(TRUE, sizeof(ant_idx),
@@ -1488,8 +1535,7 @@ static s_int32 hqa_set_cfg_on_off(
 				&data, (u_char *)&type);
 	get_param_and_shift_buf(TRUE, sizeof(enable),
 				&data, (u_char *)&enable);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	/* Set parameters */
 	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
@@ -1540,8 +1586,7 @@ static s_int32 hqa_dbdc_tx_tone(
 	sys_ad_zero_mem(&param, sizeof(param));
 
 	/* Request format type */
-	get_param_and_shift_buf(TRUE, sizeof(param.band_idx),
-				&data, (u_char *)&param.band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&param.band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(param.tx_tone_en),
 				&data, (u_char *)&param.tx_tone_en);
 	get_param_and_shift_buf(TRUE, sizeof(param.ant_idx),
@@ -1614,8 +1659,7 @@ static s_int32 hqa_dbdc_continuous_tx(
 
 	sys_ad_zero_mem(&param, sizeof(param));
 
-	get_param_and_shift_buf(TRUE, sizeof(param.band_idx),
-				&data, (u_char *) &param.band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&param.band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(param.tx_tone_en),
 				&data, (u_char *) &param.tx_tone_en);
 	get_param_and_shift_buf(TRUE, sizeof(param.ant_mask),
@@ -1679,8 +1723,7 @@ static s_int32 hqa_set_rx_filter_pkt_len(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(enable),
 				&data, (u_char *)&enable);
 	get_param_and_shift_buf(TRUE, sizeof(rx_pkt_len),
@@ -1747,8 +1790,7 @@ static s_int32 hqa_get_cfg_on_off(
 	/* Request format type */
 	get_param_and_shift_buf(TRUE, sizeof(type),
 				&data, (u_char *)&type);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	ret = mt_serv_get_cfg_on_off(serv_test, type, &result);
 
@@ -2183,7 +2225,7 @@ static s_int32 hqa_get_rx_statistics_all(
 	dbdc_mode = IS_TEST_DBDC(serv_test->test_winfo);
 
 	/* sanity check for band index param */
-	if ((!dbdc_mode) && (band_idx != TEST_DBDC_BAND0))
+	if (band_idx >= (dbdc_mode ? TEST_DBDC_BAND_NUM : 1))
 		goto error2;
 
 	/* check wifi path combination for specific band */
@@ -2398,8 +2440,7 @@ static s_int32 hqa_do_cal_item(
 
 	get_param_and_shift_buf(TRUE, sizeof(item),
 				&data, (u_char *)&item);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	serv_test->ctrl_band_idx = (u_char)band_idx;
 
@@ -2476,11 +2517,10 @@ static s_int32 hqa_mps_set_seq_data(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	len = hqa_frame->length / sizeof(u_int32) - 1;
-	if ((len > TEST_MPS_ITEM_LEN) || (len == 0)) {
+	if ((len >= TEST_MPS_ITEM_LEN) || (len == 0)) {
 		ret = SERV_STATUS_AGENT_INVALID_LEN;
 		goto err;
 	}
@@ -2504,14 +2544,16 @@ static s_int32 hqa_mps_set_seq_data(
 
 	if (mps_cb->mps_setting == NULL) {
 		ret = sys_ad_alloc_mem((u_char **)&mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 		if (ret) {
 			sys_ad_free_mem(param);
 			ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 			goto err;
 		}
 		sys_ad_zero_mem(mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 	}
 
 	mps_cb->mps_cnt = len;
@@ -2552,11 +2594,10 @@ static s_int32 hqa_mps_set_payload_length(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	len = hqa_frame->length / sizeof(u_int32) - 1;
-	if ((len > TEST_MPS_ITEM_LEN) || (len == 0)) {
+	if ((len >= TEST_MPS_ITEM_LEN) || (len == 0)) {
 		ret = SERV_STATUS_AGENT_INVALID_LEN;
 		goto err;
 	}
@@ -2580,14 +2621,16 @@ static s_int32 hqa_mps_set_payload_length(
 
 	if (mps_cb->mps_setting == NULL) {
 		ret = sys_ad_alloc_mem((u_char **)&mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 		if (ret) {
 			sys_ad_free_mem(param);
 			ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 			goto err;
 		}
 		sys_ad_zero_mem(mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 	}
 
 	mps_cb->mps_cnt = len;
@@ -2631,11 +2674,10 @@ static s_int32 hqa_mps_set_packet_count(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	len = hqa_frame->length / sizeof(u_int32) - 1;
-	if ((len > TEST_MPS_ITEM_LEN) || (len == 0)) {
+	if ((len >= TEST_MPS_ITEM_LEN) || (len == 0)) {
 		ret = SERV_STATUS_AGENT_INVALID_LEN;
 		goto err;
 	}
@@ -2659,14 +2701,16 @@ static s_int32 hqa_mps_set_packet_count(
 
 	if (mps_cb->mps_setting == NULL) {
 		ret = sys_ad_alloc_mem((u_char **)&mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 		if (ret) {
 			sys_ad_free_mem(param);
 			ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 			goto err;
 		}
 		sys_ad_zero_mem(mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 	}
 
 	mps_cb->mps_cnt = len;
@@ -2705,11 +2749,10 @@ static s_int32 hqa_mps_set_power_gain(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	len = hqa_frame->length / sizeof(u_int32) - 1;
-	if ((len > TEST_MPS_ITEM_LEN) || (len == 0)) {
+	if ((len >= TEST_MPS_ITEM_LEN) || (len == 0)) {
 		ret = SERV_STATUS_AGENT_INVALID_LEN;
 		goto err;
 	}
@@ -2733,14 +2776,16 @@ static s_int32 hqa_mps_set_power_gain(
 
 	if (mps_cb->mps_setting == NULL) {
 		ret = sys_ad_alloc_mem((u_char **)&mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 		if (ret) {
 			sys_ad_free_mem(param);
 			ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 			goto err;
 		}
 		sys_ad_zero_mem(mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 	}
 
 	mps_cb->mps_cnt = len;
@@ -2774,8 +2819,7 @@ static s_int32 hqa_mps_start(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	/* Set parameters */
 	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
@@ -2797,8 +2841,7 @@ static s_int32 hqa_mps_stop(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	/* Set parameters */
 	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
@@ -2899,8 +2942,7 @@ static s_int32 hqa_get_band_mode(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	/* Set parameters */
 	band_state = SERV_GET_PADDR(serv_test, test_bstat);
@@ -2983,8 +3025,7 @@ static s_int32 hqa_log_on_off(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(log_type),
 				&data, (u_char *)&log_type);
 	get_param_and_shift_buf(TRUE, sizeof(log_ctrl),
@@ -3017,11 +3058,10 @@ static s_int32 hqa_mps_set_nss(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *) &band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	len = hqa_frame->length / sizeof(u_int32) - 1;
-	if ((len > TEST_MPS_ITEM_LEN) || (len == 0)) {
+	if ((len >= TEST_MPS_ITEM_LEN) || (len == 0)) {
 		ret = SERV_STATUS_AGENT_INVALID_LEN;
 		goto err;
 	}
@@ -3045,14 +3085,16 @@ static s_int32 hqa_mps_set_nss(
 
 	if (mps_cb->mps_setting == NULL) {
 		ret = sys_ad_alloc_mem((u_char **)&mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 		if (ret) {
 			sys_ad_free_mem(param);
 			ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 			goto err;
 		}
 		sys_ad_zero_mem(mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 	}
 
 	mps_cb->mps_cnt = len;
@@ -3091,11 +3133,10 @@ static s_int32 hqa_mps_set_per_packet_bw(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	len = hqa_frame->length / sizeof(u_int32) - 1;
-	if ((len > TEST_MPS_ITEM_LEN) || (len == 0)) {
+	if ((len >= TEST_MPS_ITEM_LEN) || (len == 0)) {
 		ret = SERV_STATUS_AGENT_INVALID_LEN;
 		goto err;
 	}
@@ -3154,14 +3195,16 @@ static s_int32 hqa_mps_set_per_packet_bw(
 
 	if (mps_cb->mps_setting == NULL) {
 		ret = sys_ad_alloc_mem((u_char **)&mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 		if (ret) {
 			sys_ad_free_mem(param);
 			ret = SERV_STATUS_AGENT_INVALID_NULL_POINTER;
 			goto err;
 		}
 		sys_ad_zero_mem(mps_cb->mps_setting,
-				sizeof(struct test_mps_setting) * (len+1));
+				sizeof(struct test_mps_setting) *
+				TEST_MPS_ITEM_LEN);
 	}
 
 	mps_cb->mps_cnt = len;
@@ -3239,8 +3282,7 @@ static s_int32 hqa_icap_ctrl(
 		get_param_and_shift_buf(FALSE, SERV_MAC_ADDR_LEN,
 			&data, (u_char *)src_addr);
 
-		get_param_and_shift_buf(TRUE, sizeof(icap_info.band_idx),
-			&data, (u_char *)&(icap_info.band_idx));
+		get_band_idx_and_shift_buf(&data, (u_char *)&icap_info.band_idx);
 
 		get_param_and_shift_buf(TRUE, sizeof(icap_info.phy_idx),
 			&data, (u_char *)&(icap_info.phy_idx));
@@ -3425,8 +3467,7 @@ static s_int32 hqa_get_dump_recal(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	serv_test->ctrl_band_idx = (u_char)band_idx;
 
@@ -3447,6 +3488,12 @@ static s_int32 hqa_get_dump_recal(
 	OriAddr = content;
 
 	ret = mt_serv_get_recal_content(serv_test, content);
+
+	/* the reply frame holds fewer entries than the driver may have */
+	if (recal_cnt > (sizeof(hqa_frame->data) - 6) / 12) {
+		recal_cnt = (sizeof(hqa_frame->data) - 6) / 12;
+		dw_cnt = recal_cnt * 3;
+	}
 
 	/* Update hqa_frame with response: status (2 bytes) */
 	value = SERV_OS_HTONL(recal_cnt);
@@ -3495,8 +3542,7 @@ static s_int32 hqa_get_dump_rxv(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	serv_test->ctrl_band_idx = (u_char)band_idx;
 
@@ -3564,8 +3610,7 @@ static s_int32 hqa_get_dump_rdd(
 
 	SERV_LOG(SERV_DBG_CAT_TEST, SERV_DBG_LVL_TRACE, ("%s\n", __func__));
 
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	serv_test->ctrl_band_idx = (u_char)band_idx;
 
@@ -3723,10 +3768,7 @@ static s_int32 hqa_set_ru_info(
 
 	len = hqa_frame->length;
 
-	get_param_and_shift_buf(TRUE,
-				   sizeof(u_int32),
-				   &data,
-				   (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE,
 				   sizeof(u_int32),
 				   &data,
@@ -3737,7 +3779,9 @@ static s_int32 hqa_set_ru_info(
 				   (u_char *)&seg_sta_cnt[1]);
 	len -= sizeof(u_int32)*3;		/* array length */
 
-	if (seg_sta_cnt[0]+seg_sta_cnt[1] == 0)
+	if (seg_sta_cnt[0] > MAX_MULTI_TX_STA ||
+	    seg_sta_cnt[1] > MAX_MULTI_TX_STA - seg_sta_cnt[0] ||
+	    seg_sta_cnt[0]+seg_sta_cnt[1] == 0)
 		return SERV_STATUS_AGENT_INVALID_LEN;
 
 	len /= (seg_sta_cnt[0]+seg_sta_cnt[1]);	/* per ru length */
@@ -3947,8 +3991,7 @@ static s_int32 hqa_set_channel_ext(
 				&data, (u_char *)&param.ext_id);
 	get_param_and_shift_buf(TRUE, sizeof(param.num_param),
 				&data, (u_char *)&param.num_param);
-	get_param_and_shift_buf(TRUE, sizeof(param.band_idx),
-				&data, (u_char *)&param.band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&param.band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(param.central_ch0),
 				&data, (u_char *)&param.central_ch0);
 	get_param_and_shift_buf(TRUE, sizeof(param.central_ch1),
@@ -4022,8 +4065,7 @@ static s_int32 hqa_set_txcontent_ext(
 				&data, (u_char *)&param.ext_id);
 	get_param_and_shift_buf(TRUE, sizeof(param.num_param),
 				&data, (u_char *)&param.num_param);
-	get_param_and_shift_buf(TRUE, sizeof(param.band_idx),
-				&data, (u_char *)&param.band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&param.band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(param.fc),
 				&data, (u_char *)&param.fc);
 	get_param_and_shift_buf(TRUE, sizeof(param.dur),
@@ -4154,8 +4196,7 @@ static s_int32 hqa_start_tx_ext(
 				&data, (u_char *)&param.ext_id);
 	get_param_and_shift_buf(TRUE, sizeof(param.num_param),
 				&data, (u_char *)&param.num_param);
-	get_param_and_shift_buf(TRUE, sizeof(param.band_idx),
-				&data, (u_char *)&param.band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&param.band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(param.pkt_cnt),
 				&data, (u_char *)&param.pkt_cnt);
 	get_param_and_shift_buf(TRUE, sizeof(param.tx_mode),
@@ -4261,8 +4302,7 @@ static s_int32 hqa_start_rx_ext(
 				&data, (u_char *)&ext_id);
 	get_param_and_shift_buf(TRUE, sizeof(u_int32),
 				&data, (u_char *)&param_num);
-	get_param_and_shift_buf(TRUE, sizeof(u_int32),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(FALSE, SERV_MAC_ADDR_LEN,
 				&data, (u_char *)&own_mac);
 	get_param_and_shift_buf(TRUE, sizeof(u_int32),
@@ -4330,8 +4370,7 @@ static s_int32 hqa_stop_tx_ext(
 				&data, (u_char *)&ext_id);
 	get_param_and_shift_buf(TRUE, sizeof(param_num),
 				&data, (u_char *)&param_num);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	/* Set parameters */
 	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
@@ -4369,8 +4408,7 @@ static s_int32 hqa_stop_rx_ext(
 				&data, (u_char *)&ext_id);
 	get_param_and_shift_buf(TRUE, sizeof(param_num),
 				&data, (u_char *)&param_num);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 
 	/* Set parameters */
 	SERV_SET_PARAM(serv_test, ctrl_band_idx, (u_char)band_idx);
@@ -4477,6 +4515,15 @@ static s_int32 hqa_listmode_tx_seg(
 			__func__, ParserSegHeader.u4STBC,
 			ParserSegHeader.u4SegNum,
 			ParserSegHeader.u4SegParaNum));
+
+		i = hqa_frame_dw_left(hqa_frame, data);
+		if (ParserSegHeader.u4SegNum > i ||
+		    ParserSegHeader.u4SegParaNum > i ||
+		    ParserSegHeader.u4SegNum *
+		    ParserSegHeader.u4SegParaNum > i) {
+			ret = SERV_STATUS_AGENT_INVALID_LEN;
+			break;
+		}
 
 		/* alloc buffer to receive from FW */
 		ret = sys_ad_alloc_mem((u_char **)&pRsp,
@@ -4702,6 +4749,15 @@ static s_int32 hqa_listmode_rx_seg(
 			__func__, ParserSegHeader.u4ExtId,
 			ParserSegHeader.u4SegNum,
 			ParserSegHeader.u4SegParaNum));
+
+		i = hqa_frame_dw_left(hqa_frame, data);
+		if (ParserSegHeader.u4SegNum > i ||
+		    ParserSegHeader.u4SegParaNum > i ||
+		    ParserSegHeader.u4SegNum *
+		    ParserSegHeader.u4SegParaNum > i) {
+			ret = SERV_STATUS_AGENT_INVALID_LEN;
+			break;
+		}
 
 		/* alloc buffer to receive from FW */
 		ret = sys_ad_alloc_mem((u_char **)&pRsp,
@@ -5018,8 +5074,7 @@ static s_int32 hqa_set_tx_time(
 
 	get_param_and_shift_buf(TRUE, sizeof(ext_id),
 				&data, (u_char *)&ext_id);
-	get_param_and_shift_buf(TRUE, sizeof(band_idx),
-				&data, (u_char *)&band_idx);
+	get_band_idx_and_shift_buf(&data, (u_char *)&band_idx);
 	get_param_and_shift_buf(TRUE, sizeof(is_tx_time),
 				&data, (u_char *)&is_tx_time);
 
@@ -5592,6 +5647,8 @@ s_int32 mt_agent_set_ctrl_band(
 
 	if (kstrtol(arg, 10, &str2value) == 0) {
 		value = str2value;
+		if (value >= TEST_DBDC_BAND_NUM)
+			return SERV_STATUS_AGENT_INVALID_PARAM;
 		SERV_SET_PARAM(serv_test, ctrl_band_idx, value);
 	} else
 		ret = SERV_STATUS_AGENT_INVALID_PARAM;

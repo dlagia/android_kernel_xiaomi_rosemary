@@ -10378,6 +10378,11 @@ uint32_t wlanoidRfTestICapGetIQData(IN struct ADAPTER *prAdapter,
 	u4IQType = prRbistDump->u4IQType;
 	pData = prRbistDump->pucIcapData;
 
+	if (!prIQArray ||
+	    u4WFNum >= ARRAY_SIZE(prICapInfo->au4ICapDumpIndex) ||
+	    u4IQType >= ARRAY_SIZE(prICapInfo->au4ICapDumpIndex[0]))
+		return WLAN_STATUS_INVALID_DATA;
+
 	u4DumpIndex = prICapInfo->au4ICapDumpIndex[u4WFNum][u4IQType];
 
 	prICapInfo->eIcapState = ICAP_STATE_QA_TOOL_CAPTURE;

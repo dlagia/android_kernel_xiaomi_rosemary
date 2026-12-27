@@ -5941,7 +5941,7 @@ static int32_t HQA_GetDumpRecal(struct net_device *prNetDev,
 	struct ADAPTER *prAdapter = NULL;
 	struct RECAL_INFO_T *prReCalInfo = NULL;
 	struct RECAL_DATA_T *prCalArray = NULL;
-	uint32_t i = 0, u4Value = 0, u4RespLen = 0;
+	uint32_t i = 0, u4Value = 0, u4RespLen = 0, u4Count = 0;
 
 	prGlueInfo = *((struct GLUE_INFO **) netdev_priv(prNetDev));
 	ASSERT(prGlueInfo);
@@ -5949,11 +5949,14 @@ static int32_t HQA_GetDumpRecal(struct net_device *prNetDev,
 	ASSERT(prAdapter);
 	prReCalInfo = &prAdapter->rReCalInfo;
 	prCalArray = prReCalInfo->prCalArray;
+	/* the reply frame holds fewer entries than prCalArray */
+	u4Count = min_t(uint32_t, prReCalInfo->u4Count,
+			(HQA_CMD_FRAME_DATA_SIZE - 6) / 12);
 
 	DBGLOG(RFTEST, INFO, "prReCalInfo->u4Count = [%d]\n",
 						 prReCalInfo->u4Count);
-	if (prReCalInfo->u4Count > 0) {
-		for (i = 0; i < prReCalInfo->u4Count; i++) {
+	if (u4Count > 0) {
+		for (i = 0; i < u4Count; i++) {
 			u4Value = ntohl(prCalArray[i].u4CalId);
 			kalMemCopy(HqaCmdFrame->Data + 6 + u4RespLen,
 					   &u4Value,
@@ -5975,14 +5978,14 @@ static int32_t HQA_GetDumpRecal(struct net_device *prNetDev,
 			u4RespLen += sizeof(u4Value);
 		}
 
-		u4Value = ntohl(prReCalInfo->u4Count);
+		u4Value = ntohl(u4Count);
 		kalMemCopy(HqaCmdFrame->Data + 2, &u4Value, sizeof(u4Value));
 		ResponseToQA(HqaCmdFrame,
 			     prIwReqData,
-			     6 + prReCalInfo->u4Count * 12,
+			     6 + u4Count * 12,
 			     0);
 	} else {
-		kalMemCopy(HqaCmdFrame->Data + 2, &prReCalInfo->u4Count, 4);
+		kalMemCopy(HqaCmdFrame->Data + 2, &u4Count, 4);
 		ResponseToQA(HqaCmdFrame, prIwReqData, 6, 0);
 	}
 
@@ -9548,7 +9551,8 @@ int priv_qa_agent(IN struct net_device *prNetDev,
 	if (prGlueInfo->prAdapter->fgTestMode == FALSE)
 		MT_ATEStart(prNetDev, "ATESTART");
 
-	if (!prIwReqData || prIwReqData->data.length == 0) {
+	if (!prIwReqData || prIwReqData->data.length == 0 ||
+	    prIwReqData->data.length > sizeof(*HqaCmdFrame)) {
 		i4Status = -EINVAL;
 		goto ERROR0;
 	}
@@ -9584,6 +9588,12 @@ int priv_qa_agent(IN struct net_device *prNetDev,
 			(struct hqa_frame_ctrl *)&local_hqa);
 
 		if (i4Status == WLAN_STATUS_SUCCESS) {
+			if (ntohs(HqaCmdFrame->Length) >
+			    sizeof(HqaCmdFrame->Data)) {
+				i4Status = -EINVAL;
+				goto ERROR1;
+			}
+
 			/*Response to QA */
 			prIwReqData->data.length
 				= sizeof((HqaCmdFrame)->MagicNo)

@@ -1837,7 +1837,7 @@ static s_int32 mt_engine_apply_spe_antid(
 
 
 	/* store SPE index to TXD and WTBL */
-	while (stack->virtual_wtbl[stack_idx] && (stack_idx < (stack->index))) {
+	while ((stack_idx < (stack->index)) && stack->virtual_wtbl[stack_idx]) {
 		net_ad_fill_spe_antid(winfos, stack->virtual_wtbl[stack_idx],
 					spe_idx, ant_pri);
 		stack_idx++;
