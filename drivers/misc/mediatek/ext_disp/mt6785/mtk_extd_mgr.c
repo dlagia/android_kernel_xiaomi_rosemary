@@ -106,20 +106,12 @@ static int external_display_get_dev_info(unsigned long param, void *info)
 	return ret;
 }
 
-static int external_display_get_capability(unsigned long param, void *info)
+static int external_display_get_capability(void *info)
 {
 	int ret = 0;
-	enum EXTD_DEV_ID device_id = EXTD_DEV_ID(param);
 
-	device_id = DEV_MHL;
-
-	if (device_id >= DEV_MAX_NUM) {
-		EXT_MGR_ERR("%s: device id is invalid!", __func__);
-		return ret;
-	}
-
-	if (extd_driver[device_id] && extd_driver[device_id]->get_capability)
-		ret = extd_driver[device_id]->get_capability(info);
+	if (extd_driver[DEV_MHL] && extd_driver[DEV_MHL]->get_capability)
+		ret = extd_driver[DEV_MHL]->get_capability(info);
 
 	return ret;
 }
@@ -217,8 +209,7 @@ static long mtk_extd_mgr_ioctl(struct file *file, unsigned int cmd,
 	}
 	case MTK_HDMI_GET_CAPABILITY:
 	{
-		r = external_display_get_capability(*((unsigned long *)argp),
-						    argp);
+		r = external_display_get_capability(argp);
 		break;
 	}
 	case MTK_HDMI_SCREEN_CAPTURE:
