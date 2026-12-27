@@ -442,6 +442,13 @@ int vpu_delete_user(struct vpu_user *user);
 int vpu_push_request_to_queue(struct vpu_user *user, struct vpu_request *req);
 int vpu_put_request_to_pool(struct vpu_user *user, struct vpu_request *req);
 
+/**
+ * vpu_put_request_buffers - drop the ion references that
+ *                           vpu_put_request_to_pool() took for a request
+ * @req:        the request, its buffers must not be used afterwards.
+ */
+void vpu_put_request_buffers(struct vpu_request *req);
+
 
 
 /**

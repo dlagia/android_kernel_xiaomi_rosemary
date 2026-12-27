@@ -1251,6 +1251,7 @@ static bool vpu_change_opp(int core_s, int type)
 				core,
 				"step", opps.dsp.index,
 				"ret", ret);
+			mutex_unlock(&opp_mutex);
 			goto out;
 		}
 
@@ -1264,6 +1265,7 @@ static bool vpu_change_opp(int core_s, int type)
 					core,
 					"step", opps.dspcore[core].index,
 					"ret", ret);
+				mutex_unlock(&opp_mutex);
 				goto out;
 			}
 		} else if (core == 1) {
@@ -1276,6 +1278,7 @@ static bool vpu_change_opp(int core_s, int type)
 					core,
 					"step", opps.dspcore[core].index,
 					"ret", ret);
+				mutex_unlock(&opp_mutex);
 				goto out;
 			}
 		}
@@ -1288,6 +1291,7 @@ static bool vpu_change_opp(int core_s, int type)
 					"fail to set ipu_if freq",
 					"step", opps.ipu_if.index,
 					"ret", ret);
+			mutex_unlock(&opp_mutex);
 			goto out;
 		}
 
@@ -1356,6 +1360,7 @@ static bool vpu_change_opp(int core_s, int type)
 		if (ret) {
 			LOG_ERR("[vpu_%d]fail to request vcore, step=%d\n",
 					core, opps.vcore.index);
+			mutex_unlock(&opp_mutex);
 			goto out;
 		}
 
@@ -2637,25 +2642,6 @@ static int pools_are_empty(int core)
 		vpu_pool_is_empty(&vpu_dev->pool_multiproc));
 }
 
-static void vpu_hw_ion_free_handle(struct ion_client *client,
-	struct ion_handle *handle)
-{
-	LOG_DBG("[vpu] ion_free_handle +\n");
-
-	if (!client) {
-		LOG_WRN("[vpu] invalid ion client(0x%p)!\n", client);
-		return;
-	}
-	if (!handle) {
-		LOG_WRN("[vpu] invalid ion handle(0x%p)!\n", handle);
-		return;
-	}
-	if (g_vpu_log_level > Log_STATE_MACHINE)
-		LOG_INF("[vpu] ion_free_handle(0x%p)\n", handle);
-
-	ion_free(client, handle);
-}
-
 static int vpu_service_routine(void *arg)
 {
 	struct vpu_user *user = NULL;
@@ -2669,7 +2655,7 @@ static int vpu_service_routine(void *arg)
 	int *d = (int *)arg;
 	unsigned int service_core = (*d);
 	bool get = false;
-	int i = 0, j = 0, cnt = 0;
+	int i = 0;
 
 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
 
@@ -2698,20 +2684,15 @@ static int vpu_service_routine(void *arg)
 		user_in_list = NULL;
 		head = NULL;
 		get = false;
-		cnt = 0;
 
 		/* 1. multi-process pool */
 		req = vpu_pool_dequeue(&vpu_dev->pool_multiproc, NULL);
 
 		/* 2. self pool */
 		if (!req) {
-			if (i >= VPU_REQ_MAX_NUM_PRIORITY || i < 0) {
-				LOG_ERR("invalid priority %d\n", i);
-				break;
-			}
 			req = vpu_pool_dequeue(
 				&vpu_dev->pool[service_core],
-				&vpu_dev->priority_list[service_core][i]);
+				vpu_dev->priority_list[service_core]);
 		}
 
 		/* 3. common pool */
@@ -2768,23 +2749,9 @@ static int vpu_service_routine(void *arg)
 					(unsigned long)(user),
 					"is deleted");
 
-#define ION_FREE_HANDLE \
-{ \
-for (j = 0 ; j < req->buffers[i].plane_count ; j++) { \
-	vpu_hw_ion_free_handle(my_ion_client, \
-		(struct ion_handle *)((uintptr_t)(req->buf_ion_infos[cnt]))); \
-	cnt++; \
-} \
-}
 				/* release buf ref cnt if user is deleted*/
-				for (i = 0 ; i < req->buffer_count ; i++)
-					ION_FREE_HANDLE
-
-#undef ION_FREE_HANDLE
-
-				vpu_hw_ion_free_handle(my_ion_client,
-					(struct ion_handle *)((uintptr_t)(req->sett.sett_ion_fd)));
-
+				vpu_put_request_buffers(req);
+				vpu_free_request(req);
 				continue;
 			}
 
@@ -2795,7 +2762,8 @@ for (j = 0 ; j < req->buffers[i].plane_count ; j++) { \
 			/* unlock for avoiding long time locking */
 			mutex_unlock(&vpu_dev->user_mutex);
 			#if 1
-			if (req->power_param.opp_step == 0xFF) {
+			/* 0xFF: no request, the step comes from user space */
+			if (req->power_param.opp_step >= VPU_MAX_NUM_OPPS) {
 				vcore_opp_index = 0xFF;
 				vvpu_opp_index = 0xFF;
 				dsp_freq_index = 0xFF;
@@ -2891,18 +2859,7 @@ for (j = 0 ; j < req->buffers[i].plane_count ; j++) { \
 			continue;
 		}
 out:
-		cnt = 0;
-		for (i = 0 ; i < req->buffer_count ; i++) {
-			for (j = 0 ; j < req->buffers[i].plane_count ; j++) {
-				vpu_hw_ion_free_handle(my_ion_client,
-				    (struct ion_handle *)
-				       ((uintptr_t)(req->buf_ion_infos[cnt])));
-				cnt++;
-			}
-		}
-		vpu_hw_ion_free_handle(my_ion_client,
-			(struct ion_handle *)
-			   ((uintptr_t)(req->sett.sett_ion_fd)));
+		vpu_put_request_buffers(req);
 
 		/* if req is null, we should not do anything of
 		 * following codes
@@ -2953,12 +2910,13 @@ out:
 			user->running[service_core] = false;
 			mutex_unlock(&user->data_mutex);
 			wake_up_interruptible_all(&user->deque_wait);
-			wake_up_interruptible_all(&user->delete_wait);
+			wake_up_all(&user->delete_wait);
 		} else {
 			LOG_WRN("[vpu_%d]%s(0x%lx) is deleted\n",
 				service_core,
 				"done request that the original user",
 				(unsigned long)(user));
+			vpu_free_request(req);
 		}
 		mutex_unlock(&vpu_dev->user_mutex);
 		wake_up_interruptible(&waitq_change_vcore);
@@ -4731,11 +4689,9 @@ int vpu_shut_down(int core)
 	return vpu_shut_down_ex(core, 1);
 }
 
-int vpu_shut_down_ex(int core_s, int logbackup)
+/* only once the core really goes down: a new user may have cancelled it */
+static void vpu_shut_down_qos(unsigned int core)
 {
-	int ret = 0;
-	unsigned int core = (unsigned int)core_s;
-
 #ifdef ENABLE_EARA_QOS
 	vpu_qos_counter_end(core);
 	if (core == 0)
@@ -4744,11 +4700,19 @@ int vpu_shut_down_ex(int core_s, int logbackup)
 		apu_power_count_enable(false, USER_VPU1);
 	apu_shut_down();
 #endif
+}
+
+int vpu_shut_down_ex(int core_s, int logbackup)
+{
+	int ret = 0;
+	unsigned int core = (unsigned int)core_s;
+
 	LOG_DBG("[vpu_%d] shutdown +\n", core);
 	mutex_lock(&power_mutex[core]);
 	if ((!is_power_on[core]) || (is_power_disable_off)) {
 		LOG_ERR("[vpu_%d] shutdown abort pwr_on:%d,dis_off:%d)\n",
 			core, is_power_on[core], is_power_disable_off);
+		vpu_shut_down_qos(core);
 		mutex_unlock(&power_mutex[core]);
 		return 0;
 	}
@@ -4774,6 +4738,8 @@ int vpu_shut_down_ex(int core_s, int logbackup)
 		goto out;
 		/*break;*/
 	}
+
+	vpu_shut_down_qos(core);
 
 #ifdef MET_POLLING_MODE
 	if (g_func_mask & VFM_ROUTINE_PRT_SYSLOG) {
@@ -4832,7 +4798,7 @@ int vpu_hw_load_algo(int core_s, struct vpu_algo *algo)
 	ret = vpu_get_power(core, false);
 	if (ret) {
 		LOG_ERR("[vpu_%d]fail to get power!\n", core);
-		goto out;
+		goto out2;
 	}
 
 	LOG_DBG("[vpu_%d] %s done\n", core, __func__);
@@ -4842,7 +4808,7 @@ int vpu_hw_load_algo(int core_s, struct vpu_algo *algo)
 		LOG_ERR("[vpu_%d] %s, ret=%d\n", core,
 			"load_algo fail to wait_to_do_vpu_running!",
 			ret);
-		goto out;
+		goto out2;
 	}
 
 	mutex_lock(&(vpu_service_cores[core].state_mutex));
@@ -4907,6 +4873,7 @@ int vpu_hw_load_algo(int core_s, struct vpu_algo *algo)
 
 out:
 	unlock_command(core);
+out2:
 	if (ret) {
 		mutex_lock(&(vpu_service_cores[core].state_mutex));
 		vpu_service_cores[core].state = VCT_SHUTDOWN;
@@ -4979,7 +4946,7 @@ int vpu_hw_processing_request(int core_s, struct vpu_request *request)
 		LOG_ERR("[vpu_%d] %s, ret=%d\n", core,
 			"pr load_algo fail to wait_to_do_vpu_running!",
 			ret);
-		goto out;
+		goto out2;
 	}
 
 	mutex_lock(&(vpu_service_cores[core].state_mutex));
@@ -5421,6 +5388,8 @@ int vpu_alloc_shared_memory(struct vpu_shared_memory **shmem,
 
 	handle = ion_alloc(ion_client, param->size, 0,
 					ION_HEAP_MULTIMEDIA_MASK, 0);
+	if (IS_ERR(handle))
+		handle = NULL;
 	ret = (handle == NULL) ? -ENOMEM : 0;
 	if (ret) {
 		LOG_ERR("fail to alloc ion buffer, ret=%d\n", ret);

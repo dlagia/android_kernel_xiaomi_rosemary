@@ -151,9 +151,9 @@ static int update_cmd_qos(struct qos_counter *counter,
 		mutex_unlock(&counter->list_mtx);
 		return 0;
 	}
-	mutex_unlock(&counter->list_mtx);
-
+	/* deque_cmd_qos() may free cmd_qos as soon as list_mtx is released */
 	LOG_DBG("[vpu][qos] %s -, total bw(%d)\n", __func__, cmd_qos->total_bw);
+	mutex_unlock(&counter->list_mtx);
 
 	return 0;
 }
@@ -233,6 +233,7 @@ static int deque_cmd_qos(struct qos_counter *counter)
 	qos_info = get_qos_bound();
 	if (qos_info == NULL) {
 		LOG_ERR("[vpu][qos] %s get info fail\n", __func__);
+		kfree(cmd_qos);
 		return 0;
 	}
 
@@ -420,22 +421,13 @@ int vpu_qos_counter_start(unsigned int core)
 		return -1;
 	}
 
-	/* init counter's list */
-	INIT_LIST_HEAD(&counter->list);
-	mutex_init(&counter->list_mtx);
-
-	/* setup timer */
-	init_timer(&counter->qos_timer);
-	counter->qos_timer.function = &qos_timer_func;
-	counter->qos_timer.data = core;
-	counter->qos_timer.expires =
-		jiffies + msecs_to_jiffies(DEFAUTL_QOS_POLLING_TIME);
 	/* record wait time in counter */
 	counter->wait_ms = DEFAUTL_QOS_POLLING_TIME;
 	counter->core = core;
 	counter->last_idx = 0;
 	counter->last_peak_val = 0;
-	add_timer(&counter->qos_timer);
+	mod_timer(&counter->qos_timer,
+		jiffies + msecs_to_jiffies(DEFAUTL_QOS_POLLING_TIME));
 
 	LOG_DBG("[vpu][qos] %s -\n", __func__);
 
@@ -453,6 +445,10 @@ int vpu_qos_counter_end(unsigned int core)
 
 	/* delete timer */
 	del_timer_sync(&counter->qos_timer);
+	cancel_work_sync(&qos_work[core]);
+	/* do not keep the last bandwidth vote while the core is off */
+	update_qos_request(&counter->qos_req,
+		PM_QOS_APU_MEMORY_BANDWIDTH_DEFAULT_VALUE);
 
 	LOG_DBG("[vpu][qos] %s -\n", __func__);
 
@@ -491,6 +487,11 @@ int vpu_qos_counter_init(void)
 				__func__, i);
 			continue;
 		}
+		/* only once: a core can be started again while in use */
+		INIT_LIST_HEAD(&counter->list);
+		mutex_init(&counter->list_mtx);
+		setup_timer(&counter->qos_timer, qos_timer_func, i);
+		counter->core = i;
 		add_qos_request(&counter->qos_req);
 	}
 

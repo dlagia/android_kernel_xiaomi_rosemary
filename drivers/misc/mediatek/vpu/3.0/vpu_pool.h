@@ -94,13 +94,24 @@ int vpu_pool_enqueue(struct vpu_pool *p, struct vpu_request *req,
 /**
  * vpu_pool_dequeue - Dequeue a request from pool
  * @p: pointer to the vpu request pool
- * @priority: [Optional] pointer to the priority counter.
- *            The counter is decremented by 1, after dequeue a request.
+ * @priority: [Optional] pointer to the array of priority counters.
+ *            The counter of the request's priority is decremented by 1,
+ *            after dequeue a request.
  *            Ignored, if pool type is VPU_POOL_DEP.
  * Returns: the pointer to dequeued request.
  */
 struct vpu_request *vpu_pool_dequeue(struct vpu_pool *p,
 	unsigned int *priority);
+
+/**
+ * vpu_pool_remove_user - Take all pending requests of a user out of a pool
+ * @p: pointer to the vpu request pool
+ * @user: the user whose requests are removed
+ * @priority: [Optional] pointer to the array of priority counters.
+ * @removed: list that receives the requests
+ */
+void vpu_pool_remove_user(struct vpu_pool *p, void *user,
+	unsigned int *priority, struct list_head *removed);
 
 #endif
 

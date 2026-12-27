@@ -42,12 +42,31 @@ int vpu_pool_size(struct vpu_pool *p)
 	return ret;
 }
 
+/* first sub-pool that can run now, p->lock must be held */
+static struct vpu_pool_dep *vpu_pool_ready_dep(struct vpu_pool *p)
+{
+	struct vpu_pool_dep *dep;
+
+	if (p->priv)
+		return p->priv;
+
+	list_for_each_entry(dep, &p->pool, link)
+		if (!dep->tail_id && !list_empty(&dep->sub_pool))
+			return dep;
+
+	return NULL;
+}
+
 int vpu_pool_is_empty(struct vpu_pool *p)
 {
 	int ret;
 
 	mutex_lock(&p->lock);
-	ret = list_empty(&p->pool);
+	if (p->type == VPU_POOL_DEP)
+		/* sub-pools still waiting for a request are not runnable */
+		ret = !vpu_pool_ready_dep(p);
+	else
+		ret = list_empty(&p->pool);
 	mutex_unlock(&p->lock);
 
 	return ret;
@@ -215,7 +234,7 @@ static struct vpu_request *vpu_pool_dequeue_pri(struct vpu_pool *p,
 	list_del_init(vlist_link(req, struct vpu_request));
 	p->size--;
 	if (priority)
-		*priority -= 1;
+		priority[req->priority] -= 1;
 
 	LOG_DBG("flag - 3: get %s pool, size(%d)\n", p->name, p->size);
 out:
@@ -252,3 +271,37 @@ struct vpu_request *vpu_pool_dequeue(struct vpu_pool *p,
 	return vpu_pool_dequeue_pri(p, priority);
 }
 
+
+void vpu_pool_remove_user(struct vpu_pool *p, void *user,
+	unsigned int *priority, struct list_head *removed)
+{
+	struct list_head *head, *temp;
+	struct vpu_pool_dep *dep, *n;
+	struct vpu_request *req;
+
+	mutex_lock(&p->lock);
+	if (p->type == VPU_POOL_DEP) {
+		list_for_each_entry_safe(dep, n, &p->pool, link) {
+			if ((void *)dep->user != user)
+				continue;
+			list_for_each(head, &dep->sub_pool)
+				p->size--;
+			list_splice_tail(&dep->sub_pool, removed);
+			if (p->priv == dep)
+				p->priv = NULL;
+			list_del(&dep->link);
+			kfree(dep);
+		}
+	} else {
+		list_for_each_safe(head, temp, &p->pool) {
+			req = vlist_node_of(head, struct vpu_request);
+			if ((void *)req->user_id != user)
+				continue;
+			list_move_tail(head, removed);
+			p->size--;
+			if (priority)
+				priority[req->priority] -= 1;
+		}
+	}
+	mutex_unlock(&p->lock);
+}

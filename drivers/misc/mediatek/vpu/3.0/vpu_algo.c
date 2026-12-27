@@ -17,6 +17,8 @@
 
 /* list of vlist_type(struct vpu_algo) */
 static struct list_head vpu_algo_pool[MTK_VPU_CORE];
+/* the service threads and every ioctl caller share the lists above */
+static DEFINE_MUTEX(vpu_algo_pool_mutex);
 static uint32_t prop_info_data_length;
 static int debug_algo_id;
 
@@ -166,28 +168,35 @@ int vpu_find_algo_by_id(int core_s, vpu_id_t id,
 		goto err;
 
 
+	mutex_lock(&vpu_algo_pool_mutex);
 	list_for_each(head, &vpu_algo_pool[core])
 	{
 		algo = vlist_node_of(head, struct vpu_algo);
 		if (algo->id[core] == id) {
 			*ralgo = algo;
+			mutex_unlock(&vpu_algo_pool_mutex);
 			return 0;
 		}
 	}
 
 	if (user != NULL &&
-		vpu_find_algo_by_id_from_user(core, id, ralgo, user) == 0)
+		vpu_find_algo_by_id_from_user(core, id, ralgo, user) == 0) {
+		mutex_unlock(&vpu_algo_pool_mutex);
 		return 0;
+	}
 
 	if (vpu_get_name_of_algo(core, id, &name))
-		goto err;
+		goto unlock;
 
 	if (vpu_create_algo(core, name, &algo, false) == 0) {
 		vpu_add_algo_to_pool(core, algo);
 		*ralgo = algo;
+		mutex_unlock(&vpu_algo_pool_mutex);
 		return 0;
 	}
 
+unlock:
+	mutex_unlock(&vpu_algo_pool_mutex);
 err:
 	*ralgo = NULL;
 	return -ENOENT;
@@ -208,11 +217,13 @@ int vpu_find_algo_by_name(int core_s, char *name,
 	if (vpu_find_algo_by_name_from_user(core, name, ralgo, user) == 0)
 		return 0;
 
+	mutex_lock(&vpu_algo_pool_mutex);
 	list_for_each(head, &vpu_algo_pool[core])
 	{
 		algo = vlist_node_of(head, struct vpu_algo);
 		if (!strcmp(name, algo->name)) {
 			*ralgo = algo;
+			mutex_unlock(&vpu_algo_pool_mutex);
 			return 0;
 		}
 	}
@@ -221,8 +232,10 @@ int vpu_find_algo_by_name(int core_s, char *name,
 	if (vpu_create_algo(core, name, &algo, needload) == 0) {
 		vpu_add_algo_to_pool(core, algo);
 		*ralgo = algo;
+		mutex_unlock(&vpu_algo_pool_mutex);
 		return 0;
 	}
+	mutex_unlock(&vpu_algo_pool_mutex);
 
 err:
 	*ralgo = NULL;

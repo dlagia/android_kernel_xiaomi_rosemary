@@ -118,7 +118,7 @@ void vpu_dmp_free_locked(int c)
 	if (!d)
 		return;
 
-	kfree(d);
+	kvfree(d);
 	vpu_dmp_set(c, NULL);
 }
 

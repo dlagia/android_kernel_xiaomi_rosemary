@@ -60,6 +60,7 @@ static struct wakeup_source vpu_wake_lock;
 static struct list_head device_debug_list;
 static struct mutex debug_list_mutex;
 static bool sdsp_locked;
+int vpu_free_debug_info(struct vpu_dev_debug_info *dbginfo);
 
 struct ion_client *my_ion_client;
 unsigned int efuse_data;
@@ -284,6 +285,24 @@ int vpu_push_request_to_queue(struct vpu_user *user, struct vpu_request *req)
 	return 0;
 }
 
+/* drop the buffer references taken by vpu_put_request_to_pool() */
+void vpu_put_request_buffers(struct vpu_request *req)
+{
+	int i, j, cnt = 0;
+
+	for (i = 0 ; i < req->buffer_count; i++) {
+		for (j = 0 ; j < req->buffers[i].plane_count; j++) {
+			ion_free(my_ion_client, (struct ion_handle *)
+				(uintptr_t)req->buf_ion_infos[cnt]);
+			cnt++;
+		}
+	}
+
+	if (req->sett.sett_ion_fd)
+		ion_free(my_ion_client, (struct ion_handle *)
+			(uintptr_t)req->sett.sett_ion_fd);
+}
+
 int vpu_put_request_to_pool(struct vpu_user *user, struct vpu_request *req)
 {
 	int i = 0, req_core = -1;
@@ -343,6 +362,7 @@ int vpu_put_request_to_pool(struct vpu_user *user, struct vpu_request *req)
 		if (IS_ERR(handle)) {
 			LOG_WRN("[vpu_drv] %s=0x%p sett_ion_fd failed\n",
 				"import ion handle", handle);
+			req->sett.sett_ion_fd = 0;
 			ret = -EINVAL;
 			goto out;
 
@@ -408,6 +428,8 @@ int vpu_put_request_to_pool(struct vpu_user *user, struct vpu_request *req)
 	/*LOG_DBG("[vpu] vpu_push_request_to_queue ---\n");*/
 
 out:
+	if (ret)
+		vpu_put_request_buffers(req);
 	return ret;
 }
 
@@ -505,76 +527,52 @@ int vpu_pop_request_from_queue(struct vpu_user *user,
 	return 0;
 }
 
+static struct vpu_request *vpu_take_done_request(struct vpu_user *user,
+	uint64_t request_id)
+{
+	struct list_head *head;
+	struct vpu_request *req, *found = NULL;
+
+	mutex_lock(&user->data_mutex);
+	list_for_each(head, &user->deque_list)
+	{
+		req = vlist_node_of(head, struct vpu_request);
+		if (req->request_id == request_id) {
+			list_del_init(head);
+			found = req;
+			break;
+		}
+	}
+	mutex_unlock(&user->data_mutex);
+
+	return found;
+}
+
 int vpu_get_request_from_queue(struct vpu_user *user,
 	uint64_t request_id, struct vpu_request **rreq)
 {
 	int ret;
-	struct list_head *head = NULL;
-	struct vpu_request *req;
-	bool get = false;
 	int retry = 0;
 
-	do {
-		/* wait until condition is true */
-		ret = wait_event_interruptible(
-			user->deque_wait,
-			!list_empty(&user->deque_list));
+	/* sleep until this very request is done, others may finish earlier */
+	while (1) {
+		ret = wait_event_interruptible(user->deque_wait,
+			(*rreq = vpu_take_done_request(user, request_id)));
+		if (!ret)
+			return 0;
 
 		/* ret == -ERESTARTSYS, if signal interrupt */
 		/* ERESTARTSYS may caused by Freezing user space processes */
-
-		if (ret < 0) {
-			LOG_ERR("interrupt by signal, %s, ret=%d\n",
+		LOG_ERR("interrupt by signal, %s, ret=%d\n",
 				"while pop a request", ret);
-			if (retry < 30) {
-				LOG_ERR("retry=%d and sleep 10ms\n", retry);
-				msleep(20);
-				retry += 1;
-				get = false;
-				continue;
-			} else {
-				LOG_ERR("retry %d times fail, return FAIL\n",
-						retry);
-				*rreq = NULL;
-				return ret;
-			}
+		if (retry >= 30) {
+			LOG_ERR("retry %d times fail, return FAIL\n", retry);
+			return ret;
 		}
-
-		mutex_lock(&user->data_mutex);
-		/* This part should not be happened */
-		if (list_empty(&user->deque_list)) {
-			mutex_unlock(&user->data_mutex);
-			LOG_ERR("pop a request from empty queue! ret=%d\n",
-					ret);
-			*rreq = NULL;
-			return -ENODATA;
-		};
-
-		/* get corresponding node from deque list */
-		list_for_each(head, &user->deque_list)
-		{
-			req = vlist_node_of(head, struct vpu_request);
-			LOG_DBG("[vpu] req->request_id = 0x%lx, 0x%lx\n",
-					(unsigned long)req->request_id,
-					(unsigned long)request_id);
-			if ((unsigned long)req->request_id ==
-					(unsigned long)request_id) {
-				get = true;
-				LOG_DBG("[vpu] get = true\n");
-				break;
-			}
-		}
-
-		if (g_vpu_log_level > VpuLogThre_PERFORMANCE)
-			LOG_INF("[vpu] %s (%d)\n", __func__, get);
-		if (get)
-			list_del_init(vlist_link(req, struct vpu_request));
-
-		mutex_unlock(&user->data_mutex);
-	} while (!get);
-
-	*rreq = req;
-	return 0;
+		LOG_ERR("retry=%d and sleep 20ms\n", retry);
+		msleep(20);
+		retry++;
+	}
 }
 
 int vpu_get_core_status(struct vpu_status *status)
@@ -641,8 +639,11 @@ int vpu_delete_user(struct vpu_user *user)
 	struct list_head *head, *temp;
 	struct vpu_request *req;
 	struct vpu_algo *algo;
-	int ret = 0;
-	int retry = 0;
+	struct vpu_user *other;
+	struct vpu_dev_debug_info *dbg_info;
+	bool last = true;
+	int i;
+	LIST_HEAD(pending);
 
 	if (!user) {
 		LOG_ERR("delete empty user!\n");
@@ -652,29 +653,41 @@ int vpu_delete_user(struct vpu_user *user)
 	user->deleting = true;
 	mutex_unlock(&user->data_mutex);
 
-	/*vpu_flush_requests_from_queue(user);*/
-
-	ret = wait_event_interruptible(
-			user->delete_wait,
-			!vpu_user_is_running(user));
-
-	/* ret == -ERESTARTSYS, if signal interrupt */
-	/* ERESTARTSYS may caused by Freezing user space processes */
-	if (ret < 0) {
-		LOG_WRN("[vpu]%s, ret=%d, wait delete user again\n",
-			"interrupt by signal", ret);
-
-		LOG_WRN("ERESTARTSYS = %d\n", ERESTARTSYS);
-
-		while (ret < 0 && retry < 30) {
-			msleep(20);
-			LOG_ERR("ret=%d retry=%d and sleep 10ms\n", ret, retry);
-
-			ret = wait_event_interruptible(user->delete_wait,
-			!vpu_user_is_running(user));
-			retry += 1;
-		}
+	/* drop the requests that no core has picked up yet */
+	for (i = 0 ; i < MTK_VPU_CORE ; i++)
+		vpu_pool_remove_user(&vpu_device->pool[i], user,
+				vpu_device->priority_list[i], &pending);
+	vpu_pool_remove_user(&vpu_device->pool_common, user, NULL, &pending);
+	vpu_pool_remove_user(&vpu_device->pool_multiproc, user, NULL, &pending);
+	list_for_each_safe(head, temp, &pending) {
+		req = vlist_node_of(head, struct vpu_request);
+		list_del(head);
+		vpu_put_request_buffers(req);
+		vpu_free_request(req);
 	}
+
+	/*
+	 * A core marks the user as running under user_mutex, and only while it
+	 * is in the list. Leave the list with no core running, a signal must
+	 * not cut this short: the core still uses the user. The wait is bounded
+	 * by the command timeout.
+	 */
+	for (;;) {
+		wait_event(user->delete_wait, !vpu_user_is_running(user));
+		mutex_lock(&vpu_device->user_mutex);
+		if (!vpu_user_is_running(user))
+			break;
+		mutex_unlock(&vpu_device->user_mutex);
+	}
+	LOG_INF("deleted user[0x%lx]\n", (unsigned long)(user->id));
+	list_del(vlist_link(user, struct vpu_user));
+	list_for_each(head, &vpu_device->user_list)
+	{
+		other = vlist_node_of(head, struct vpu_user);
+		if (other->open_tgid == user->open_tgid)
+			last = false;
+	}
+	mutex_unlock(&vpu_device->user_mutex);
 
 	/* clear the list of deque */
 	mutex_lock(&user->data_mutex);
@@ -685,6 +698,20 @@ int vpu_delete_user(struct vpu_user *user)
 	}
 	mutex_unlock(&user->data_mutex);
 
+	/* the notices of a process die with its last user */
+	if (last) {
+		mutex_lock(&debug_list_mutex);
+		list_for_each_safe(head, temp, &device_debug_list) {
+			dbg_info = vlist_node_of(head,
+						struct vpu_dev_debug_info);
+			if (dbg_info->open_tgid == user->open_tgid) {
+				list_del(head);
+				vpu_free_debug_info(dbg_info);
+			}
+		}
+		mutex_unlock(&debug_list_mutex);
+	}
+
 	list_for_each_safe(head, temp, &user->algo_list) {
 		algo = vlist_node_of(head, struct vpu_algo);
 		list_del(head);
@@ -694,11 +721,6 @@ int vpu_delete_user(struct vpu_user *user)
 	/* confirm the lock has released */
 	if (user->locked)
 		vpu_hw_unlock(user);
-
-	mutex_lock(&vpu_device->user_mutex);
-	LOG_INF("deleted user[0x%lx]\n", (unsigned long)(user->id));
-	list_del(vlist_link(user, struct vpu_user));
-	mutex_unlock(&vpu_device->user_mutex);
 
 	kfree(user);
 
@@ -766,10 +788,12 @@ int vpu_dump_user(struct seq_file *s)
 		user = vlist_node_of(head_user, struct vpu_user);
 		cnt_deq = 0;
 
+		mutex_lock(&user->data_mutex);
 		list_for_each(head_req, &user->deque_list)
 		{
 			cnt_deq++;
 		}
+		mutex_unlock(&user->data_mutex);
 
 		vpu_print_seq(s, "  |0x%-16lx|%-6d|%-6d|%-7d|%7d|\n",
 			      (unsigned long)(user->id),
@@ -1537,7 +1561,8 @@ static long vpu_ioctl(struct file *flip, unsigned int cmd, unsigned long arg)
 					dbg_info->open_tgid);
 			}
 
-			if (dbg_info->dev_fd == dev_fd) {
+			if (dbg_info->dev_fd == dev_fd &&
+			    dbg_info->open_tgid == user->open_tgid) {
 				LOG_DBG("[%s] get fd(%d) to close\n",
 					"VPU_IOCTL_CLOSE_DEV_NOTICE", dev_fd);
 				get = true;
