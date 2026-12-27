@@ -201,6 +201,17 @@ int isee_to_msg_param(struct optee_msg_param *msg_params, size_t num_params,
 					    p->u.memref.shm_offs, &pa);
 			if (rc)
 				return rc;
+			/* the whole memref must be covered by the shm object */
+			if (p->u.memref.size) {
+				size_t o = p->u.memref.shm_offs +
+					   p->u.memref.size - 1;
+
+				if (o < p->u.memref.shm_offs)
+					return -EINVAL;
+				rc = isee_shm_get_pa(p->u.memref.shm, o, NULL);
+				if (rc)
+					return rc;
+			}
 			mp->u.tmem.buf_ptr = pa;
 			mp->attr |= OPTEE_MSG_ATTR_CACHE_PREDEFINED <<
 					OPTEE_MSG_ATTR_CACHE_SHIFT;
