@@ -112,6 +112,8 @@ void *mtk_lp_kernfs_seq_next(struct seq_file *sf, void *v, loff_t *ppos)
 
 	if (lp && (lp->status & LP_SYSFS_STATUS_READ_MORE))
 		bRet = v;
+	else
+		kfree(v);	/* seq_stop only gets the NULL returned here */
 
 	return bRet;
 }

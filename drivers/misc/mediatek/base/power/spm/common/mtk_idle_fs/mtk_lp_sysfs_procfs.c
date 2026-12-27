@@ -252,8 +252,8 @@ int mtk_lp_sysfs_entry_group_create_plat(const char *name,
 
 	if (_group && IS_MTK_LP_SYS_HANDLE_VALID(pGrouper)) {
 		for (idx = 0;; ++idx) {
-			if ((_group->attrs[idx] == NULL) ||
-				(idx >= _group->attr_num))
+			if ((idx >= _group->attr_num) ||
+				(_group->attrs[idx] == NULL))
 				break;
 
 			mtk_lp_sysfs_entry_node_add_plat(
