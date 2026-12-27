@@ -698,8 +698,6 @@ static int spidev_release(struct inode *inode, struct file *filp)
 	/* last close? */
 	spidev->users--;
 	if (!spidev->users) {
-		int		dofree;
-
 /* 2020.10.20 longcheer xugui removed for buffer kmalloc size begin */
 /*
 		kfree(spidev->tx_buffer);
