@@ -385,7 +385,7 @@ static void aw8622_hw_off_work(struct work_struct *delay_work) {
 		pr_info("%s is active hw off failed \n",__func__);
 		return;
 	}
-	mutex_unlock(&haptic->mutex_lock);
+	mutex_lock(&haptic->mutex_lock);
 	if (!haptic->is_actived)
 	{
 		pr_info("%s hw off success \n",__func__);
