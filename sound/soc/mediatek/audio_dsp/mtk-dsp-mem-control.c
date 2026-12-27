@@ -171,6 +171,10 @@ int mtk_adsp_genpool_allocate_sharemem_ring(struct mtk_base_dsp_mem *dsp_mem,
 
 	/* allocate VA with gen pool */
 	vaddr = gen_pool_alloc(gen_pool_dsp, size);
+	if (!vaddr) {
+		pr_warn("%s no memory, size %u id %d\n", __func__, size, id);
+		return -ENOMEM;
+	}
 	paddr = gen_pool_virt_to_phys(gen_pool_dsp, vaddr);
 
 	mtk_init_adsp_msg_sharemem(&dsp_mem->dsp_ring_share_buf, vaddr, paddr,
@@ -232,22 +236,6 @@ int mtk_adsp_allocate_mem(struct snd_pcm_substream *substream,
 	return ret;
 }
 
-int mtk_adsp_free_mem(struct snd_pcm_substream *substream,
-		      unsigned int size,
-		      int id)
-{
-	int ret = 0;
-
-	if (mtk_adsp_dai_id_support_share_mem(id)) {
-		ret = mtk_adsp_genpool_free_memory(
-		       &substream->runtime->dma_area,
-		       &substream->runtime->dma_bytes,
-		       AUDIO_DSP_AFE_SHARE_MEM_ID);
-	} else
-		ret = snd_pcm_lib_free_pages(substream);
-	return ret;
-}
-
 int mtk_adsp_genpool_allocate_memory(unsigned char **vaddr,
 				    dma_addr_t *paddr,
 				    unsigned int size,
@@ -264,6 +252,11 @@ int mtk_adsp_genpool_allocate_memory(unsigned char **vaddr,
 	/* allocate VA with gen pool */
 	if (*vaddr == NULL) {
 		*vaddr = (unsigned char *)gen_pool_alloc(gen_pool_dsp, size);
+		if (!*vaddr) {
+			pr_warn("%s no memory, size %u id %d\n",
+				__func__, size, id);
+			return -ENOMEM;
+		}
 		*paddr = gen_pool_virt_to_phys(gen_pool_dsp,
 					       (unsigned long)*vaddr);
 	}
@@ -320,6 +313,10 @@ int aud_genppol_allocate_sharemem_msg(struct mtk_base_dsp_mem *dsp_mem,
 
 	/* allocate VA with gen pool*/
 	vaddr = gen_pool_alloc(gen_pool_dsp, size);
+	if (!vaddr) {
+		pr_warn("%s no memory, size %d id %d\n", __func__, size, id);
+		return -ENOMEM;
+	}
 	paddr = gen_pool_virt_to_phys(gen_pool_dsp, vaddr);
 
 	switch (id) {

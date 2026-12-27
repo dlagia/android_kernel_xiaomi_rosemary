@@ -1505,7 +1505,13 @@ static int mtk_dsp_pcm_copy_dl(struct snd_pcm_substream *substream,
 		return -1;
 	}
 
-	RingBuf_copyFromUserLinear(ringbuf, buf, copy_size);
+	ret = RingBuf_copyFromUserLinear(ringbuf, buf, copy_size);
+	if (ret)
+		return ret;
+
+	spin_lock_irqsave(ringbuf_lock, flags);
+	RingBuf_update_writeptr(ringbuf, copy_size);
+	spin_unlock_irqrestore(ringbuf_lock, flags);
 	RingBuf_Bridge_update_writeptr(buf_bridge, copy_size);
 
 	/* send audio_hw_buffer to SCP side*/
@@ -1572,8 +1578,12 @@ static int mtk_dsp_pcm_copy_ul(struct snd_pcm_substream *substream,
 	}
 
 	/* get audio_buffer from ring buffer */
-	ringbuf_copyto_user_linear(buf, &dsp_mem->ring_buf, copy_size);
+	ret = ringbuf_copyto_user_linear(buf, &dsp_mem->ring_buf, copy_size);
+	if (ret)
+		return ret;
+
 	spin_lock_irqsave(ringbuf_lock, flags);
+	RingBuf_update_readptr(&dsp_mem->ring_buf, copy_size);
 	sync_bridge_ringbuf_readidx(&dsp_mem->adsp_buf.aud_buffer.buf_bridge,
 				    &dsp_mem->ring_buf);
 	spin_unlock_irqrestore(ringbuf_lock, flags);

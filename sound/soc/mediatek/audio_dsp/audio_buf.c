@@ -562,106 +562,35 @@ int set_audiobuffer_attribute(struct audio_hw_buffer *audio_hwbuf,
 	return ret;
 }
 
-void RingBuf_copyFromUserLinear(struct RingBuf *RingBuf1, void __user *buf,
-				unsigned int count)
+/*
+ * Copy without moving any index: the DSP interrupt changes the other index and
+ * datacount, so the caller must commit with RingBuf_update_writeptr() or
+ * RingBuf_update_readptr() while holding the ring buffer lock.
+ */
+int RingBuf_copyFromUserLinear(struct RingBuf *RingBuf1, void __user *buf,
+			       unsigned int count)
 {
-	int spaceIHave, ret;
-	char *end = RingBuf1->pBufBase + RingBuf1->bufLen;
-	/* count buffer data I have */
-	spaceIHave = RingBuf_getFreeSpace(RingBuf1);
+	unsigned int w2e = RingBuf1->pBufEnd - RingBuf1->pWrite;
+	unsigned int part = min(count, w2e);
 
-	/* if not enough, assert */
-	/* ASSERT(spaceIHave >= count); */
-	if (spaceIHave < count) {
-		AUD_LOG_W("spaceIHave %d < count %d\n", spaceIHave, count);
-		return;
-	}
+	if (copy_from_user(RingBuf1->pWrite, buf, part) ||
+	    copy_from_user(RingBuf1->pBufBase, buf + part, count - part))
+		return -EFAULT;
 
-	if (RingBuf1->pRead <= RingBuf1->pWrite) {
-		int w2e = end - RingBuf1->pWrite;
-
-		if (count <= w2e) {
-			ret = copy_from_user(RingBuf1->pWrite, buf, count);
-			if (ret)
-				AUD_LOG_D("%s copy_from_user fail line %d\n",
-					  __func__, __LINE__);
-			RingBuf1->pWrite += count;
-			if (RingBuf1->pWrite >= end)
-				RingBuf1->pWrite -= RingBuf1->bufLen;
-		} else {
-			ret = copy_from_user(RingBuf1->pWrite, buf, w2e);
-			if (ret)
-				AUD_LOG_D("%s copy_from_user fail line %d\n",
-					  __func__, __LINE__);
-			ret = copy_from_user(RingBuf1->pBufBase, buf + w2e,
-					     count - w2e);
-			if (ret)
-				AUD_LOG_D("%s copy_from_user fail line %d\n",
-					  __func__, __LINE__);
-			RingBuf1->pWrite = RingBuf1->pBufBase + count - w2e;
-		}
-	} else {
-		ret = copy_from_user(RingBuf1->pWrite, buf, count);
-		if (ret)
-			AUD_LOG_D("%s copy_from_user fail line %d\n",
-				  __func__, __LINE__);
-		RingBuf1->pWrite += count;
-		if (RingBuf1->pWrite >= RingBuf1->pBufEnd)
-			RingBuf1->pWrite -= RingBuf1->bufLen;
-	}
-	RingBuf1->datacount += count;
+	return 0;
 }
 
-
-void ringbuf_copyto_user_linear(void __user *buf, struct RingBuf *RingBuf1,
-			  unsigned int count)
+int ringbuf_copyto_user_linear(void __user *buf, struct RingBuf *RingBuf1,
+			       unsigned int count)
 {
-	int ret = 0;
+	unsigned int r2e = RingBuf1->pBufEnd - RingBuf1->pRead;
+	unsigned int part = min(count, r2e);
 
-	if (count == 0)
-		return;
+	if (copy_to_user(buf, RingBuf1->pRead, part) ||
+	    copy_to_user(buf + part, RingBuf1->pBufBase, count - part))
+		return -EFAULT;
 
-	if (RingBuf_getDataCount(RingBuf1) < count) {
-		AUD_LOG_D("RingBuf_getDataCount(RingBuf1) %d < count %d\n",
-			  RingBuf_getDataCount(RingBuf1), count);
-		return;
-	}
-
-	if (RingBuf1->pRead <= RingBuf1->pWrite) {
-		ret = copy_to_user(buf, RingBuf1->pRead, count);
-		if (ret)
-			AUD_LOG_D("%s copy_to_user fail line %d\n",
-				  __func__, __LINE__);
-		RingBuf1->pRead += count;
-		if (RingBuf1->pRead >= RingBuf1->pBufEnd)
-			RingBuf1->pRead -= RingBuf1->bufLen;
-	} else {
-		unsigned int r2e = RingBuf1->pBufEnd - RingBuf1->pRead;
-
-		if (count <= r2e) {
-			ret = copy_to_user(buf, RingBuf1->pRead, count);
-			if (ret)
-				AUD_LOG_D("%s copy_to_user fail line %d\n",
-					  __func__, __LINE__);
-			RingBuf1->pRead += count;
-			if (RingBuf1->pRead >= RingBuf1->pBufEnd)
-				RingBuf1->pRead -= RingBuf1->bufLen;
-		} else {
-			ret = copy_to_user(buf, RingBuf1->pRead, r2e);
-			if (ret)
-				AUD_LOG_D("%s copy_to_user fail line %d\n",
-					  __func__, __LINE__);
-			ret = copy_to_user(buf + r2e,
-					   RingBuf1->pBufBase,
-					   count - r2e);
-			if (ret)
-				AUD_LOG_D("%s copy_to_user fail line %d\n",
-					  __func__, __LINE__);
-			RingBuf1->pRead = RingBuf1->pBufBase + count - r2e;
-		}
-	}
-	RingBuf1->datacount -= count;
-	Ringbuf_Check(RingBuf1);
+	return 0;
 }
 
 #endif
