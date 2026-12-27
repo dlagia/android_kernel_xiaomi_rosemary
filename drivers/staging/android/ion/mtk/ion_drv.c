@@ -519,13 +519,12 @@ static long ion_sys_cache_sync(struct ion_client *client,
 
 	ret = __cache_sync_by_range(client, sync_type,
 				    sync_va, sync_size, is_kernel_addr);
-	if (ret < 0)
-		goto err;
-
 	if (ion_need_unmap_flag) {
 		ion_unmap_kernel(client, kernel_handle);
 		ion_need_unmap_flag = 0;
 	}
+	if (ret < 0)
+		goto err;
 
 #ifndef CONFIG_ARM64
 out:
