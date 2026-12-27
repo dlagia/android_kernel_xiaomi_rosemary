@@ -432,7 +432,8 @@ uint32_t wlanDownloadSectionV2(IN struct ADAPTER *prAdapter,
 					WLAN_STATUS_SUCCESS) {
 				DBGLOG(INIT, ERROR,
 					"Firmware scatter download failed!\n");
-				return WLAN_STATUS_FAILURE;
+				u4Status = WLAN_STATUS_FAILURE;
+				goto out;
 			}
 		}
 	}
