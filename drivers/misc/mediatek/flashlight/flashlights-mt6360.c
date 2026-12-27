@@ -782,10 +782,13 @@ static ssize_t mt6360_torch_brightness_store(struct device *dev,
 	} else {
 		if(value > MT6360_LONG_LIGHT)
 			value = MT6360_LONG_LIGHT;
-		flash_is_use = 1;
+		/* only one mt6360_set_driver(0) follows, when it is turned off */
+		if (!flash_is_use) {
+			flash_is_use = 1;
+			mt6360_set_driver(1);
+		}
 	}
 
-	mt6360_set_driver(1);
 	mt6360_operate(MT6360_CHANNEL_CH1, MT6360_DISABLE);
 	mt6360_operate(MT6360_CHANNEL_CH2, MT6360_DISABLE);
 
@@ -795,10 +798,6 @@ static ssize_t mt6360_torch_brightness_store(struct device *dev,
 	mt6360_en_ch1 = MT6360_ENABLE_TORCH;
 
 	mt6360_enable();
-	if(strlen(buf) >= 2)
-		count = strlen(buf) - 1;
-	else
-		count = 1;
 
 	return count;
 }
