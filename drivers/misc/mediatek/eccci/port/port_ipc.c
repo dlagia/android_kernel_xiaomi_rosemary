@@ -195,6 +195,10 @@ int port_ipc_write_check_id(struct port_t *port, struct sk_buff *skb)
 		sizeof(struct ccci_header));
 	struct ipc_task_id_map *id_map;
 
+	if (skb->len < sizeof(struct ccci_header) +
+			sizeof(struct ccci_ipc_ilm))
+		return -EINVAL;
+
 	id_map = local_MD_id_2_unify_id(ilm->dest_mod_id);
 	if (id_map == NULL) {
 		CCCI_ERROR_LOG(port->md_id, IPC,

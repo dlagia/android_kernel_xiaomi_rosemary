@@ -95,6 +95,21 @@ int send_new_time_to_new_md(int md_id, int tz)
 }
 #endif
 
+/*
+ * Put a partially read packet back at the head of the queue. While it was
+ * being copied it was off the list, so no other reader and no purge could
+ * free it.
+ */
+static void port_requeue_skb(struct port_t *port, struct sk_buff *skb)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&port->rx_skb_list.lock, flags);
+	__skb_queue_head(&port->rx_skb_list, skb);
+	spin_unlock_irqrestore(&port->rx_skb_list.lock, flags);
+	wake_up_all(&port->rx_wq);
+}
+
 int port_dev_kernel_read(struct port_t *port, char *buf, int size)
 {
 	int read_done = 0, ret = 0, read_len = 0, md_state;
@@ -128,18 +143,11 @@ READ_START:
 		goto READ_START;
 	}
 
-	skb = skb_peek(&port->rx_skb_list);
-	if (skb == NULL) {
-		ret = -EFAULT;
-		spin_unlock_irqrestore(&port->rx_skb_list.lock, flags);
-		goto exit;
-	}
-
+	skb = __skb_dequeue(&port->rx_skb_list);
 	read_len = skb->len;
 
 	if (size >= read_len) {
 		read_done = 1;
-		__skb_unlink(skb, &port->rx_skb_list);
 		/*
 		 * here we only ask for more request when rx list is empty.
 		 * no need to be too gready, because
@@ -171,6 +179,8 @@ READ_START:
 	/* 4. free request */
 	if (read_done)
 		ccci_free_skb(skb);
+	else
+		port_requeue_skb(port, skb);
 
  exit:
 	return ret ? ret : read_len;
@@ -215,6 +225,8 @@ int mtk_ccci_send_data(int index, const char *buf, int size)
 					size, index);
 			return -ENOMEM;
 		}
+		if (size < sizeof(struct ccci_header))
+			return -EINVAL;
 		alloc_size = actual_count = size;
 	} else {
 		actual_count = size > CCCI_MTU ? CCCI_MTU : size;
@@ -239,6 +251,7 @@ int mtk_ccci_send_data(int index, const char *buf, int size)
 			CCCI_ERROR_LOG(-1, CHAR,
 				"port %s send skb fail ret = %d\n",
 					tx_port->name, ret);
+			ccci_free_skb(skb);
 			return ret;
 		}
 		return actual_count;
@@ -394,17 +407,11 @@ READ_START:
 		}
 	}
 
-	skb = skb_peek(&port->rx_skb_list);
-	if (skb == NULL) {
-		ret = -EFAULT;
-		goto exit;
-	}
-
+	skb = __skb_dequeue(&port->rx_skb_list);
 	read_len = skb->len;
 
 	if (count >= read_len) {
 		full_req_done = 1;
-		__skb_unlink(skb, &port->rx_skb_list);
 		/*
 		 * here we only ask for more request when rx list is empty.
 		 * no need to be too gready, because
@@ -445,6 +452,8 @@ READ_START:
 	/* 4. free request */
 	if (full_req_done)
 		ccci_free_skb(skb);
+	else
+		port_requeue_skb(port, skb);
 
 	ts_e = local_clock();
 	if (ts_e - ts_s > 1000000000ULL)
@@ -494,6 +503,8 @@ ssize_t port_dev_write(struct file *file, const char __user *buf,
 				count, port->name);
 			return -ENOMEM;
 		}
+		if (count < sizeof(struct ccci_header))
+			return -EINVAL;
 		actual_count = count;
 		alloc_size = actual_count;
 	} else {
@@ -602,6 +613,8 @@ long port_dev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		sub_smem = ccci_md_get_smem_by_user_id(port->md_id,
 						SMEM_USER_MD_WIFI_PROXY);
+		if (!sub_smem)
+			return -ENODEV;
 
 		CCCI_NORMAL_LOG(port->md_id, TAG, "wifi smem phy =%lx\n",
 			(unsigned long)sub_smem->base_ap_view_phy);
@@ -613,6 +626,8 @@ long port_dev_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return -EFAULT;
 		sub_smem = ccci_md_get_smem_by_user_id(port->md_id,
 						SMEM_USER_MD_WIFI_PROXY);
+		if (!sub_smem)
+			return -ENODEV;
 		sub_smem->size &= ~(PAGE_SIZE - 1);
 		CCCI_NORMAL_LOG(port->md_id, TAG, "wifi smem size =%lx(%d)\n",
 			(unsigned long)sub_smem->size, (int)PAGE_SIZE);
@@ -672,6 +687,8 @@ int port_dev_mmap(struct file *fp, struct vm_area_struct *vma)
 
 	wifi_smem = ccci_md_get_smem_by_user_id(md_id,
 						SMEM_USER_MD_WIFI_PROXY);
+	if (!wifi_smem)
+		return -ENODEV;
 	wifi_smem->size &= ~(PAGE_SIZE - 1);
 	CCCI_NORMAL_LOG(md_id, CHAR,
 			"remap wifi smem addr:0x%llx len:%d  map-len:%lu\n",
