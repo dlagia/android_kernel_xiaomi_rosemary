@@ -3440,6 +3440,9 @@ priv_set_driver(IN struct net_device *prNetDev,
 			       __func__, i4BytesWritten);
 			return -EFAULT;
 		}
+		/* pcExtra holds 2000 bytes, see rIwPrivTable */
+		if (prIwReqData->data.length >= 2000)
+			return -E2BIG;
 		if (copy_from_user(pcExtra, prIwReqData->data.pointer,
 				   prIwReqData->data.length)) {
 			DBGLOG(REQ, INFO,
@@ -10126,8 +10129,8 @@ int parseValueInString(
 				pucValueTail = *pcCommand - 1;
 				u4Len = pucValueTail - pucValueHead;
 			}
-			if (u4Len > u4MaxLen)
-				u4Len = u4MaxLen;
+			if (u4Len >= u4MaxLen)
+				u4Len = u4MaxLen - 1;
 
 			/* MAC */
 			if (!kalStrnCmp(acDelim, "MAC=", kalStrLen(acDelim))) {
@@ -10558,6 +10561,8 @@ __priv_set_ap(IN struct net_device *prNetDev,
 				__func__, i4BytesWritten);
 			return -EFAULT;
 		}
+		if (prIwReqData->data.length > sizeof(aucOidBuf))
+			return -E2BIG;
 		if (copy_from_user(aucOidBuf,
 			prIwReqData->data.pointer,
 			prIwReqData->data.length)) {
@@ -14675,24 +14680,27 @@ int32_t priv_driver_rx_stat_parser(
 				"i4tmpContent is %x\n", i4tmpContent);
 
 				if (i4Type == 0) {
-					i4BytesWritten += kalSnprintf(
+					i4BytesWritten += kalScnprintf(
 						pcCommand + i4BytesWritten,
-						i4TotalLen, RxStatPerBand[i/4],
+						i4TotalLen - i4BytesWritten,
+						RxStatPerBand[i/4],
 						i4tmpContent);
 				} else if (i4Type == 1) {
-					i4BytesWritten += kalSnprintf(
+					i4BytesWritten += kalScnprintf(
 						pcCommand + i4BytesWritten,
-						i4TotalLen, RxStatPerAnt[i/4],
+						i4TotalLen - i4BytesWritten,
+						RxStatPerAnt[i/4],
 						i4tmpContent);
 				} else if (i4Type == 2) {
-					i4BytesWritten += kalSnprintf(
+					i4BytesWritten += kalScnprintf(
 						pcCommand + i4BytesWritten,
-						i4TotalLen, RxStatPerUser[i/4],
+						i4TotalLen - i4BytesWritten,
+						RxStatPerUser[i/4],
 						i4tmpContent);
 				} else {
-					i4BytesWritten += kalSnprintf(
+					i4BytesWritten += kalScnprintf(
 						pcCommand + i4BytesWritten,
-						i4TotalLen,
+						i4TotalLen - i4BytesWritten,
 						RxStatCommonUser[i/4],
 						i4tmpContent);
 				}
@@ -14717,11 +14725,10 @@ static int priv_driver_run_hqa(
 	int8_t *this_char = NULL;
 #if (CONFIG_WLAN_SERVICE == 1)
 	struct hqa_frame_ctrl local_hqa;
+	struct hqa_frame *prFrame = NULL;
 	bool IsShowRxStat = FALSE;
 	uint8_t *dataptr = NULL;
-	uint8_t *oridataptr = NULL;
 	int32_t datalen = 0;
-	int32_t oridatalen = 0;
 	int32_t ret = WLAN_STATUS_FAILURE;
 	int16_t i2tmpVal = 0;
 	int32_t i4tmpVal = 0;
@@ -14748,40 +14755,43 @@ static int priv_driver_run_hqa(
 
 	DBGLOG(REQ, LOUD, "this_char is %s\n", this_char);
 #if (CONFIG_WLAN_SERVICE == 1)
-	if (this_char) {
-		if (strncasecmp(this_char,
+	/* The handler answers in place with up to a full frame, pcCommand
+	 * is only as large as the caller made it.
+	 */
+	prFrame = kalMemAlloc(sizeof(*prFrame), VIR_MEM_TYPE);
+	if (prFrame == NULL)
+		return -1;
+	kalMemZero(prFrame, sizeof(*prFrame));
+	kalStrnCpy((char *)prFrame, this_char, sizeof(*prFrame) - 1);
+
+	if (strncasecmp(this_char,
 		"GetRXStatisticsAllNew",
 		strlen("GetRXStatisticsAllNew")) == 0)
 		IsShowRxStat = TRUE;
 
-		local_hqa.type = 1;
-		local_hqa.hqa_frame_comm.hqa_frame_string = this_char;
-		ret = mt_agent_hqa_cmd_handler(&prGlueInfo->rService,
+	local_hqa.type = 1;
+	local_hqa.hqa_frame_comm.hqa_frame_eth = prFrame;
+	ret = mt_agent_hqa_cmd_handler(&prGlueInfo->rService,
 		&local_hqa);
+
+	if (ret != WLAN_STATUS_SUCCESS) {
+		kalMemFree(prFrame, VIR_MEM_TYPE, sizeof(*prFrame));
+		return -1;
 	}
 
-	if (ret != WLAN_STATUS_SUCCESS)
-		return -1;
-
-	datalen = NTOHS(local_hqa.hqa_frame_comm.hqa_frame_eth->length);
-	dataptr = kalMemAlloc(datalen, VIR_MEM_TYPE);
-	if (dataptr == NULL)
-		return -1;
-
-	/* Backup Original Ptr /Len for mem Free */
-	oridataptr = dataptr;
-	oridatalen = datalen;
-	kalMemCopy(dataptr,
-	local_hqa.hqa_frame_comm.hqa_frame_eth->data, datalen);
+	dataptr = prFrame->data;
+	datalen = NTOHS(prFrame->length);
+	if (datalen > sizeof(prFrame->data))
+		datalen = sizeof(prFrame->data);
 
 	DBGLOG(REQ, LOUD,
 	"priv_driver_run_hqa datalen is %d\n", datalen);
 	DBGLOG_MEM8(REQ, LOUD, dataptr, datalen);
 
 	/*parsing ret 2 bytes*/
-	if ((dataptr) && (datalen)) {
+	if (datalen >= 2) {
 		i2tmpVal = dataptr[1] << 8 | dataptr[0];
-		i4BytesWritten = kalSnprintf(pcCommand, i4TotalLen,
+		i4BytesWritten = kalScnprintf(pcCommand, i4TotalLen,
 		"Return : 0x%04x\n", i2tmpVal);
 
 		datalen -= 2;
@@ -14789,50 +14799,55 @@ static int priv_driver_run_hqa(
 	} else {
 		DBGLOG(REQ, ERROR,
 		"priv_driver_run_hqa not support\n");
-		kalMemFree(oridataptr, VIR_MEM_TYPE, oridatalen);
+		kalMemFree(prFrame, VIR_MEM_TYPE, sizeof(*prFrame));
 		return -1;
 	}
 
 	/*parsing remaining data n bytes ( 4 bytes per parameter)*/
-	for (i = 0; i < datalen ; i += 4, dataptr += 4) {
+	for (i = 0; i + 4 <= datalen; i += 4, dataptr += 4) {
 		if ((dataptr) && (datalen)) {
 			i4tmpVal = dataptr[3] << 24 | dataptr[2] << 16 |
 			dataptr[1] << 8 | dataptr[0];
 			if (datalen == 4) {
 				i4BytesWritten +=
-				kalSnprintf(pcCommand + i4BytesWritten,
-				i4TotalLen, "ExtId : 0x%08x\n", i4tmpVal);
+				kalScnprintf(pcCommand + i4BytesWritten,
+				i4TotalLen - i4BytesWritten,
+				"ExtId : 0x%08x\n", i4tmpVal);
 			} else if (datalen == 8) {
 				i4BytesWritten +=
-				kalSnprintf(pcCommand + i4BytesWritten,
-				i4TotalLen, "Band%d TX : 0x%08x\n", i/4,
+				kalScnprintf(pcCommand + i4BytesWritten,
+				i4TotalLen - i4BytesWritten,
+				"Band%d TX : 0x%08x\n", i/4,
 				NTOHL(i4tmpVal));
 			} else {
 				if (IsShowRxStat) {
 					i += datalen;
 					i4BytesWritten +=
 					priv_driver_rx_stat_parser(dataptr,
-					i4TotalLen, pcCommand + i4BytesWritten);
+					i4TotalLen - i4BytesWritten,
+					pcCommand + i4BytesWritten);
 				} else {
 					if (i/4 > 100) {
 						i4BytesWritten +=
-							kalSnprintf(
+							kalScnprintf(
 							pcCommand +
 							i4BytesWritten,
-							i4TotalLen,
+							i4TotalLen -
+							i4BytesWritten,
 							"stop print to prevent overflow\n");
 						break;
 					}
 
 					i4BytesWritten +=
-					kalSnprintf(pcCommand + i4BytesWritten,
-					i4TotalLen, "id%d : 0x%08x\n", i/4,
+					kalScnprintf(pcCommand + i4BytesWritten,
+					i4TotalLen - i4BytesWritten,
+					"id%d : 0x%08x\n", i/4,
 					NTOHL(i4tmpVal));
 				}
 			}
 		}
 	}
-	kalMemFree(oridataptr, VIR_MEM_TYPE, oridatalen);
+	kalMemFree(prFrame, VIR_MEM_TYPE, sizeof(*prFrame));
 #else
 	DBGLOG(REQ, ERROR,
 	"wlan_service not support\n");
