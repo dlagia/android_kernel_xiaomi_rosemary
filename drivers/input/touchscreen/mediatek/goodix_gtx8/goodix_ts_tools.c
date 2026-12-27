@@ -314,8 +314,8 @@ static int init_cfg_data(struct goodix_ts_config *cfg, void __user *arg)
 			+ (i2c_msg_head[2] << 16) + (i2c_msg_head[3] << 24);
 	length = i2c_msg_head[4] + (i2c_msg_head[5] << 8)
 			+ (i2c_msg_head[6] << 16) + (i2c_msg_head[7] << 24);
-	if (length > MAX_BUF_LENGTH) {
-		ts_err("buffer too long:%d > %d", length, MAX_BUF_LENGTH);
+	if (length > sizeof(cfg->data)) {
+		ts_err("buffer too long:%d > %zu", length, sizeof(cfg->data));
 		return -EINVAL;
 	}
 	ret = copy_from_user(cfg->data, (u8 *)arg + I2C_MSG_HEAD_LEN, length);
@@ -473,10 +473,7 @@ static long goodix_tools_ioctl(struct file *filp, unsigned int cmd,
 	}
 
 err_out:
-	if (!temp_cfg) {
-		kfree(temp_cfg);
-		temp_cfg = NULL;
-	}
+	kfree(temp_cfg);
 	return ret;
 }
 
