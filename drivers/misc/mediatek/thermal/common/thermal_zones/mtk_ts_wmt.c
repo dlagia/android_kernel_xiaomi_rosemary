@@ -1207,6 +1207,8 @@ struct file *filp, const char __user *buf, size_t len, loff_t *data)
 	if (sscanf(desc, "%d %d/%d %d %d/%d %d",
 		&tmp_up_dur, &tmp_up_num, &tmp_up_den, &tmp_low_dur,
 		&tmp_low_num, &tmp_low_den, &tmp_low_rst_max) == 7) {
+		if (!tmp_up_den || !tmp_low_den)
+			return -EINVAL;
 
 		up_duration = tmp_up_dur;
 		up_denominator = tmp_up_den;

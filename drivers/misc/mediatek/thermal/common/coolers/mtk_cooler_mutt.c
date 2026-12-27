@@ -1294,8 +1294,10 @@ struct file *filp, const char __user *buffer, size_t count, loff_t *data)
 {
 	int len = 0;
 	char desc[128];
-	int klog_on, mutt0_a, mutt0_s, mutt1_a, mutt1_s, mutt2_a,
-		mutt2_s, mutt3_a, mutt3_s, amutt_target_temp;
+	/* -1 leaves the limit of a cooler that was not given unchanged */
+	int klog_on, mutt0_a = -1, mutt0_s = -1, mutt1_a = -1, mutt1_s = -1,
+		mutt2_a = -1, mutt2_s = -1, mutt3_a = -1, mutt3_s = -1,
+		amutt_target_temp;
 #if defined(FEATURE_MUTT_INTERFACE_VER)
 	int mutt0_off1pa = 0, mutt0_off1ca = 0,
 		mutt1_off1pa = 0, mutt1_off1ca = 0,
