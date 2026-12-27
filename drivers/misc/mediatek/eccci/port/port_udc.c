@@ -109,10 +109,7 @@ int udc_resp_msg_to_md(struct port_t *port,
 	/* switch to Tx request */
 	ret = port_send_skb_to_md(port, skb, 1);
 
-	CCCI_DEBUG_LOG(md_id, UDC,
-		"send_skb_to_md:%d,rsp ins%d cmd:0x%x,rslt:%d\n",
-		ret, udc_cmd_rsp->udc_inst_id,
-		udc_cmd_rsp->udc_cmd, udc_cmd_rsp->rslt);
+	CCCI_DEBUG_LOG(md_id, UDC, "send_skb_to_md:%d\n", ret);
 
 	return ret;
 }
@@ -121,103 +118,43 @@ int udc_cmd_check(struct port_t *port,
 	struct sk_buff **skb, u32 inst_id)
 {
 	int md_id = port->md_id;
-	unsigned long flags, flag;
+	unsigned long flags;
 	struct ccci_udc_comm_param_t *ccci_udc_com = NULL;
-	struct ccci_udc_actv_param_t *ccci_udc_actv = NULL;
-	int skb_len, skb_tmp_len;
-	int ret = -1;
-	struct sk_buff *skb_tmp = NULL;
-	int inst_id_tmp = -1;
+	struct sk_buff_head *list;
+	struct sk_buff *skb_new;
 
-	if (!skb_queue_empty(&port->rx_skb_list_hp) ||
-		!skb_queue_empty(&port->rx_skb_list)) {
-		skb_tmp = ccci_alloc_skb(sizeof(*ccci_udc_actv), 1, 1);
-		if (!skb_tmp) {
-			CCCI_ERROR_LOG(md_id, UDC,
-				"%s:alloc skb_tmp fail\n", __func__);
-			return ret;
-		}
+	/* instance 0 is only interrupted by its own high priority queue */
+	if (!skb_queue_empty(&port->rx_skb_list_hp))
+		list = &port->rx_skb_list_hp;
+	else if (inst_id == 1 && !skb_queue_empty(&port->rx_skb_list))
+		list = &port->rx_skb_list;
+	else
+		return -1;
 
-		skb_len = (*skb)->len;
-		skb_tmp_len = skb_tmp->len;
-		/* resize skb */
-		CCCI_DEBUG_LOG(md_id, UDC,
-			"skb_len:%d,skb_tmp_len:%d\n",
-			skb_len, skb_tmp_len);
-		if (skb_len > skb_tmp_len)
-			skb_put(skb_tmp, skb_len - skb_tmp_len);
-		else if (skb_len < skb_tmp_len)
-			skb_trim(skb_tmp, skb_len);
-
-		/* backup skb to skb_tmp */
-		skb_copy_to_linear_data(skb_tmp,
-			(*skb)->data, skb_len);
-		if (!skb_queue_empty(&port->rx_skb_list_hp)) {
-			spin_lock_irqsave(&port->rx_skb_list_hp.lock, flags);
-			/* dequeue */
-			*skb = __skb_dequeue(&port->rx_skb_list_hp);
-			if ((*skb) == NULL) {
-				/* buka kunci yang memang dipegang (hp) */
-				spin_unlock_irqrestore(&port->rx_skb_list_hp.lock,
-					flags);
-				CCCI_ERROR_LOG(md_id, UDC,
-					"%s:__skb_dequeue fail\n", __func__);
-				return -1;
-			}
-			ccci_udc_com
-				= (struct ccci_udc_comm_param_t *)(*skb)->data;
-			inst_id_tmp = ccci_udc_com->udc_inst_id;
-			if (ccci_udc_com->udc_cmd != UDC_CMD_DEACTV) {
-				/* inqueue */
-				if (inst_id == 1) {
-					/* don't use flags,or it will trigger
-					 * might_sleep bug warning
-					 */
-					spin_lock_irqsave(
-						&port->rx_skb_list.lock, flag);
-					__skb_queue_tail(&port->rx_skb_list,
-						skb_tmp);
-					spin_unlock_irqrestore(
-						&port->rx_skb_list.lock, flag);
-				} else if (inst_id == 0)
-					__skb_queue_tail(&port->rx_skb_list_hp,
-						skb_tmp);
-			}
-			spin_unlock_irqrestore(&port->rx_skb_list_hp.lock,
-				flags);
-			ret = 0;
-		} else if (!skb_queue_empty(&port->rx_skb_list)) {
-			if (inst_id == 1) {
-				spin_lock_irqsave(&port->rx_skb_list.lock,
-					flags);
-				/* dequeue */
-				*skb = __skb_dequeue(&port->rx_skb_list);
-				if ((*skb) == NULL) {
-					spin_unlock_irqrestore(&port->rx_skb_list.lock,
-						flags);
-					CCCI_ERROR_LOG(md_id, UDC,
-						"%s:__skb_dequeue fail\n", __func__);
-					return -1;
-				}
-				ccci_udc_com = (struct ccci_udc_comm_param_t *)
-						(*skb)->data;
-				inst_id_tmp = ccci_udc_com->udc_inst_id;
-				if (ccci_udc_com->udc_cmd != UDC_CMD_DEACTV)
-					/* inqueue */
-					__skb_queue_tail(&port->rx_skb_list,
-						skb_tmp);
-				spin_unlock_irqrestore(&port->rx_skb_list.lock,
-					flags);
-				ret = 0;
-			}
-		}
-		if (!ret)
-			CCCI_NORMAL_LOG(md_id, UDC,
-				"ins(%d->%d):handle new cmd%d\n",
-				inst_id, inst_id_tmp, ccci_udc_com->udc_cmd);
+	skb_new = skb_dequeue(list);
+	if (!skb_new) {
+		CCCI_ERROR_LOG(md_id, UDC,
+			"%s:skb_dequeue fail\n", __func__);
+		return -1;
 	}
 
-	return ret;
+	ccci_udc_com = (struct ccci_udc_comm_param_t *)skb_new->data;
+	CCCI_NORMAL_LOG(md_id, UDC,
+		"ins(%d->%d):handle new cmd%d\n",
+		inst_id, ccci_udc_com->udc_inst_id, ccci_udc_com->udc_cmd);
+
+	/* put the interrupted command back, a deactivation drops it */
+	if (ccci_udc_com->udc_cmd == UDC_CMD_DEACTV)
+		ccci_free_skb(*skb);
+	else {
+		list = inst_id ? &port->rx_skb_list : &port->rx_skb_list_hp;
+		spin_lock_irqsave(&list->lock, flags);
+		__skb_queue_tail(list, *skb);
+		spin_unlock_irqrestore(&list->lock, flags);
+	}
+	*skb = skb_new;
+
+	return 0;
 }
 
 int udc_actv_handler(struct z_stream_s *zcpr, enum udc_dict_opt_e dic_option,
@@ -300,7 +237,7 @@ int udc_deactv_handler(struct z_stream_s *zcpr, u32 inst_id)
 			inst_id, req_des->sdu_idx, req_des->sit_type,
 			req_des->rst, ap_read, md_write, req_des);
 		if (req_des->con == 0) {
-			if ((ap_write+1) == md_read) {
+			if ((ap_write + 1) % rslt_entry == md_read) {
 				CCCI_ERROR_LOG(-1, UDC,
 					"%s:cmp_rslt table is full\n",
 					__func__);
@@ -496,7 +433,7 @@ static int cal_udc_param(struct z_stream_s *zcpr, u32 inst_id,
 			*max_output_size = deflateBound_cb(zcpr,
 			req_des_tmp->seg_len);
 		else if (req_des_tmp->con == 1) {
-			for (j = 0; ap_read != md_write; j++) {
+			for (j = 0; j < req_entry && ap_read != md_write; j++) {
 				req_des_tmp = req_des_base +
 					(ap_read+j) % req_entry;
 				uncomp_len_total += req_des_tmp->seg_len;
@@ -602,7 +539,7 @@ int udc_kick_handler(struct port_t *port, struct z_stream_s *zcpr,
 	}
 
 	/* check if cmp_rslt table is full */
-	if ((ap_write+1) == md_read) {
+	if ((ap_write + 1) % rslt_entry == md_read) {
 		CCCI_ERROR_LOG(md_id, UDC,
 			"cmp_rslt table is full\n");
 		CCCI_ERROR_LOG(md_id, UDC,
@@ -741,6 +678,14 @@ udc_start:
 	CCCI_DEBUG_LOG(md_id, UDC,
 		"%s++ udc_cmd:%d\n", __func__, udc_cmd);
 
+	/* the shared memory is only mapped by a successful activation */
+	if ((udc_cmd == UDC_CMD_DISC || udc_cmd == UDC_CMD_KICK) &&
+		(!rw_index || !req_des_0_base)) {
+		CCCI_ERROR_LOG(md_id, UDC, "cmd%d before actv\n", udc_cmd);
+		ret = -UDC_ERROR_PARA;
+		goto end;
+	}
+
 	switch (udc_cmd) {
 	case UDC_CMD_ACTV:
 	{
@@ -786,6 +731,7 @@ udc_start:
 		} else {
 			CCCI_ERROR_LOG(md_id, UDC,
 				"can not find region:SMEM_USER_RAW_UDC_DATA\n");
+			ret = -UDC_GENERAL_ERR;
 			goto end;
 		}
 		region = ccci_md_get_smem_by_user_id(md_id,
@@ -814,9 +760,11 @@ udc_start:
 				memset(rslt_des_1_base, 0, rslt_size);
 			CCCI_NORMAL_LOG(md_id, UDC, "uncomp_cache_base:%p\n",
 				uncomp_cache_data_base);
-		} else
+		} else {
 			CCCI_ERROR_LOG(md_id, UDC,
 				"can not find region:SMEM_USER_RAW_UDC_DESCTAB\n");
+			ret = -UDC_GENERAL_ERR;
+		}
 		break;
 	}
 	case UDC_CMD_DEACTV:
@@ -970,11 +918,15 @@ udc_start:
 end:
 	/* resp_to_md */
 	ret = udc_resp_msg_to_md(port, skb, ret);
-	if (ret < 0)
+	if (ret < 0) {
 		CCCI_ERROR_LOG(port->md_id, UDC,
 			"send udc msg to md fail ret:%d!!\n", ret);
+		ccci_free_skb(skb);
+	}
 	CCCI_DEBUG_LOG(md_id, UDC,
 		"%s-- udc_cmd:%d\n", __func__, udc_cmd);
+	if (!rw_index)
+		return;
 	/* dump read write index */
 	CCCI_NORMAL_LOG(md_id, UDC,
 		"ins0:md rw:%d %d,ap rw:%d %d,ins1:md rw:%d %d,ap rw:%d %d\n",
