@@ -112,7 +112,10 @@ struct dentry *ConfigPara_dbgfs;
 struct proc_dir_entry *ConfigPara_procfs;
 #endif
 
-struct CONFIG_RECORD_LIST head_list;
+struct CONFIG_RECORD_LIST head_list = {
+	.list = LIST_HEAD_INIT(head_list.list),
+};
+static DEFINE_MUTEX(head_list_lock);
 struct LCM_REG_READ reg_read;
 
 struct PM_TOOL_S {
@@ -336,15 +339,24 @@ static long fbconfig_ioctl(struct file *file, unsigned int cmd,
 			record_tmp_list = NULL;
 			return -EFAULT;
 		}
+		if (record_tmp_list->record.ins_num < 0 ||
+		    record_tmp_list->record.ins_num > MAX_INSTRUCTION) {
+			kfree(record_tmp_list);
+			return -EINVAL;
+		}
+		mutex_lock(&head_list_lock);
 		list_add(&record_tmp_list->list, &head_list.list);
+		mutex_unlock(&head_list_lock);
 		return 0;
 	}
 	case DRIVER_IC_CONFIG_DONE:
 	{
 		/* print_from_head_to_tail(); */
+		mutex_lock(&head_list_lock);
 		Panel_Master_dsi_config_entry("PM_DDIC_CONFIG", NULL);
 		/* free the memory ..... */
 		free_list_memory();
+		mutex_unlock(&head_list_lock);
 		return 0;
 	}
 	case MIPI_SET_CC:
@@ -1336,8 +1348,6 @@ void PanelMaster_Init(void)
 #if IS_ENABLED(CONFIG_DEBUG_FS)
 	ConfigPara_dbgfs = debugfs_create_file("fbconfig", S_IFREG | 0444,
 					       NULL, (void *)0, &fbconfig_fops);
-
-	INIT_LIST_HEAD(&head_list.list);
 #endif
 
 //do samething in procfs
