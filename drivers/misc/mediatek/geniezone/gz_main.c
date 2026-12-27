@@ -620,7 +620,7 @@ static long tz_client_tee_service(struct file *file, void __user *arg,
 
 			param[i].mem.size = ubuf_sz;
 			param[i].mem.buffer =
-			    kmalloc(param[i].mem.size, GFP_KERNEL);
+			    kzalloc(param[i].mem.size, GFP_KERNEL);
 			if (!param[i].mem.buffer) {
 				KREE_ERR("%s: kmalloc failed\n", __func__);
 				cret = -ENOMEM;
@@ -646,7 +646,7 @@ static long tz_client_tee_service(struct file *file, void __user *arg,
 			break;
 
 		default:
-			ret = TZ_RESULT_ERROR_BAD_FORMAT;
+			cret = -EINVAL;
 			goto error;
 		}
 	}
