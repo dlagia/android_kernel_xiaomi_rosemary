@@ -830,7 +830,7 @@ void kbase_mem_pool_free_pages_locked(struct kbase_mem_pool *pool,
 		nr_to_pool = kbase_mem_pool_capacity(pool);
 		nr_to_pool = min(nr_pages, nr_to_pool);
 
-		kbase_mem_pool_add_array_locked(pool, nr_pages, pages, false,
+		kbase_mem_pool_add_array_locked(pool, nr_to_pool, pages, false,
 				dirty);
 
 		i += nr_to_pool;
