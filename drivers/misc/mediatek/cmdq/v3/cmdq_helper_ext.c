@@ -4870,7 +4870,8 @@ static void cmdq_pkt_err_dump_handler(struct cmdq_cb_data data)
 static void cmdq_pkt_flush_handler(struct cmdq_cb_data data)
 {
 	struct cmdqRecStruct *handle = (struct cmdqRecStruct *)data.data;
-	struct cmdq_client *client = NULL;
+	enum TASK_STATE_ENUM state;
+	s32 thread;
 
 	if (!handle)
 		return;
@@ -4924,37 +4925,38 @@ static void cmdq_pkt_flush_handler(struct cmdq_cb_data data)
 		return;
 	}
 
-	client = cmdq_clients[(u32)handle->thread];
+	thread = handle->thread;
 
 	if (data.err == -ETIMEDOUT) {
 		/* error dump may processed on error handler */
-		handle->state = TASK_STATE_TIMEOUT;
+		state = TASK_STATE_TIMEOUT;
 	} else if (data.err == -ECONNABORTED) {
 		/* task killed */
-		handle->state = TASK_STATE_KILLED;
+		state = TASK_STATE_KILLED;
 	} else if (data.err == -EINVAL) {
 		/* IRQ with error, dump commands */
-		handle->state = TASK_STATE_ERR_IRQ;
+		state = TASK_STATE_ERR_IRQ;
 	} else if (data.err < 0) {
 		/* unknown error print it */
-		handle->state = TASK_STATE_KILLED;
+		state = TASK_STATE_KILLED;
 		CMDQ_ERR("%s error code:%d\n", __func__, data.err);
 	} else {
 		/* success done */
-		handle->state = TASK_STATE_DONE;
+		state = TASK_STATE_DONE;
 	}
 
 	/* reset hardware in timeout or error irq case,
 	 * so that hardware may work again on next task.
 	 */
-	if (handle->state == TASK_STATE_TIMEOUT ||
-		handle->state == TASK_STATE_ERR_IRQ)
+	if (state == TASK_STATE_TIMEOUT || state == TASK_STATE_ERR_IRQ)
 		cmdq_core_group_reset_hw(handle->engineFlag);
 
 	CMDQ_PROF_MMP(cmdq_mmp_get_event()->CMDQ_IRQ, MMPROFILE_FLAG_PULSE,
-		(unsigned long)handle, handle->thread);
+		(unsigned long)handle, thread);
 
-	wake_up(&cmdq_wait_queue[(u32)handle->thread]);
+	/* waiter may free the handle once it sees this, so do it last */
+	smp_store_release(&handle->state, state);
+	wake_up(&cmdq_wait_queue[(u32)thread]);
 }
 
 s32 cmdq_pkt_dump_command(struct cmdqRecStruct *handle)
@@ -5345,11 +5347,15 @@ s32 cmdq_pkt_flush_async_ex(struct cmdqRecStruct *handle,
 	CMDQ_SYSTRACE_END();
 
 	if (err < 0) {
-		if (handle->thread == CMDQ_INVALID_THREAD || err == -EBUSY)
+		const s32 thread = handle->thread;
+
+		if (thread == CMDQ_INVALID_THREAD || err == -EBUSY)
 			return err;
-		/* client may already wait for flush done, trigger as error */
-		handle->state = TASK_STATE_ERROR;
-		wake_up(&cmdq_wait_queue[(u32)handle->thread]);
+		/* client may already wait for flush done, trigger as error,
+		 * it may free the handle once it sees the new state
+		 */
+		smp_store_release(&handle->state, TASK_STATE_ERROR);
+		wake_up(&cmdq_wait_queue[(u32)thread]);
 		return err;
 	}
 

@@ -123,7 +123,6 @@ static int mdp_limit_release(struct inode *pInode, struct file *pFile)
 	pFile->private_data = NULL;
 
 	mdp_ioctl_free_readback_slots_by_node(pFile);
-	cmdq_free_write_addr_by_node(CMDQ_CLT_MDP, pFile);
 
 	CMDQ_LOG("CMDQ driver release end\n");
 
@@ -131,6 +130,13 @@ static int mdp_limit_release(struct inode *pInode, struct file *pFile)
 }
 
 #define MAX_HANDLE_NUM 10
+
+#define SLOT_GROUP_NUM 64
+#define MAX_RB_SLOT_NUM (SLOT_GROUP_NUM*64)
+#define MAX_COUNT_IN_RB_SLOT 0x1000 /* 4KB */
+#define SLOT_ID_SHIFT 16
+#define SLOT_OFFSET_MASK 0xFFFF
+#define MAX_REF_COUNT 100000
 
 static u64 job_mapping_idx = 1;
 static struct list_head job_mapping_list;
@@ -142,16 +148,11 @@ struct mdp_job_mapping {
 	int fds[MAX_HANDLE_NUM];
 	u32 mvas[MAX_HANDLE_NUM];
 	u32 handle_count;
+	/* readback slots this job holds a reference on */
+	DECLARE_BITMAP(slots, MAX_RB_SLOT_NUM);
 	void *node;
 };
 static DEFINE_MUTEX(mdp_job_mapping_list_mutex);
-
-#define SLOT_GROUP_NUM 64
-#define MAX_RB_SLOT_NUM (SLOT_GROUP_NUM*64)
-#define MAX_COUNT_IN_RB_SLOT 0x1000 /* 4KB */
-#define SLOT_ID_SHIFT 16
-#define SLOT_OFFSET_MASK 0xFFFF
-#define MAX_REF_COUNT 100000
 
 struct mdp_readback_slot {
 	u32 count;
@@ -164,6 +165,49 @@ static struct mdp_readback_slot rb_slot[MAX_RB_SLOT_NUM];
 static u64 alloc_slot[SLOT_GROUP_NUM];
 static u64 alloc_slot_group;
 static DEFINE_MUTEX(rb_slot_list_mutex);
+
+/* return a slot and its buffer, caller holds rb_slot_list_mutex */
+static s32 mdp_slot_free_locked(u32 slot_id)
+{
+	const u32 group = slot_id >> 6;
+	const dma_addr_t pa = rb_slot[slot_id].pa_start;
+
+	alloc_slot[group] &= ~(1ULL << (slot_id & 0x3f));
+	alloc_slot_group &= ~(1ULL << group);
+	rb_slot[slot_id].count = 0;
+	rb_slot[slot_id].pa_start = 0;
+	rb_slot[slot_id].fp = NULL;
+
+	return cmdq_free_write_addr(pa, CMDQ_CLT_MDP);
+}
+
+/* hold a slot before its address is written into a command */
+static s32 mdp_slot_get(struct mdp_job_mapping *mapping_job, u32 read_id)
+{
+	const u32 slot_id = read_id >> SLOT_ID_SHIFT;
+	s32 status = 0;
+
+	if (slot_id >= MAX_RB_SLOT_NUM)
+		return -EINVAL;
+
+	mutex_lock(&rb_slot_list_mutex);
+	if (!rb_slot[slot_id].fp) {
+		/* never allocated, or its owner is already closed */
+		status = -EINVAL;
+	} else if (!test_bit(slot_id, mapping_job->slots)) {
+		if (rb_slot[slot_id].ref_cnt == MAX_REF_COUNT) {
+			CMDQ_ERR("readback slot [%u] reach maximum ref_cnt\n",
+				slot_id);
+			status = -EINVAL;
+		} else {
+			__set_bit(slot_id, mapping_job->slots);
+			rb_slot[slot_id].ref_cnt++;
+		}
+	}
+	mutex_unlock(&rb_slot_list_mutex);
+
+	return status;
+}
 
 static dma_addr_t translate_read_id_ex(u32 read_id, u32 *slot_offset)
 {
@@ -380,7 +424,9 @@ static s32 translate_meta(struct op_meta *meta,
 			return -EINVAL;
 
 		/* flush first since readback add commands to pkt */
-		cmdq_handle_flush_cmd_buf(handle, cmd_buf);
+		status = cmdq_handle_flush_cmd_buf(handle, cmd_buf);
+		if (status)
+			return -EINVAL;
 
 		cmdq_mdp_op_readback(handle, meta->engine,
 			dram_addr + offset * sizeof(u32), meta->mask);
@@ -455,7 +501,7 @@ static s32 translate_user_job(struct mdp_submit *user_job,
 {
 	struct op_meta *metas;
 	s32 status = 0;
-	u32 i, copy_size, copy_count, remain_count, slot_id, j;
+	u32 i, copy_size, copy_count, remain_count;
 	void *cur_src = CMDQ_U32_PTR(user_job->metas);
 	const u32 meta_count_in_page = PAGE_SIZE / sizeof(struct op_meta);
 
@@ -482,7 +528,13 @@ static s32 translate_user_job(struct mdp_submit *user_job,
 				metas[i].op, metas[i].engine, metas[i].offset,
 				metas[i].value, metas[i].mask);
 #endif
-			status = translate_meta(&metas[i], mapping_job,
+			status = 0;
+			if (metas[i].op == CMDQ_MOP_READ ||
+				metas[i].op == CMDQ_MOP_READBACK)
+				status = mdp_slot_get(mapping_job,
+					metas[i].readback_id);
+			if (!status)
+				status = translate_meta(&metas[i], mapping_job,
 						handle, cmd_buf);
 			if (unlikely(status < 0)) {
 				CMDQ_ERR(
@@ -492,33 +544,6 @@ static s32 translate_user_job(struct mdp_submit *user_job,
 					metas[i].value, metas[i].mask);
 				break;
 			}
-			mutex_lock(&rb_slot_list_mutex);
-			if (metas[i].op == CMDQ_MOP_READ || metas[i].op == CMDQ_MOP_READBACK) {
-				slot_id = metas[i].readback_id >> SLOT_ID_SHIFT;
-				if (unlikely(slot_id >= MAX_RB_SLOT_NUM)) {
-					mutex_unlock(&rb_slot_list_mutex);
-					continue;
-				}
-				if (rb_slot[slot_id].ref_cnt == MAX_REF_COUNT) {
-					CMDQ_ERR("readback slot [%d] reach maximum ref_cnt\n",
-						slot_id);
-					mutex_unlock(&rb_slot_list_mutex);
-					kfree(metas);
-					return -EINVAL;
-				}
-				for (j = 0; j < ARRAY_SIZE(handle->slot_ids); j++) {
-					if (slot_id == handle->slot_ids[j])
-						break;
-					if (handle->slot_ids[j] == -1) {
-						handle->slot_ids[j] = slot_id;
-						rb_slot[slot_id].ref_cnt++;
-						CMDQ_MSG("slot id %d, count++ > %d\n", slot_id,
-							rb_slot[slot_id].ref_cnt);
-						break;
-					}
-				}
-			}
-			mutex_unlock(&rb_slot_list_mutex);
 		}
 		if (status < 0)
 			break;
@@ -578,7 +603,7 @@ static s32 mdp_init_secure_id(struct cmdqRecStruct *handle)
 	uint32_t trustmem_type = 0;
 	int sec = 0;
 	int iommu_sec_id = 0;
-	ion_phys_addr_t sec_handle;
+	ion_phys_addr_t sec_handle = 0;
 	struct cmdqSecAddrMetadataStruct *secMetadatas = NULL;
 
 	if (!handle->secData.is_secure)
@@ -616,7 +641,7 @@ static s32 mdp_init_secure_id(struct cmdqRecStruct *handle)
 static s32 mdp_init_secure_id_in_house(struct cmdqRecStruct *handle)
 {
 	u32 i;
-	ion_phys_addr_t sec_handle;
+	ion_phys_addr_t sec_handle = 0;
 	struct cmdqSecAddrMetadataStruct *secMetadatas = NULL;
 
 	if (!handle->secData.is_secure)
@@ -708,22 +733,17 @@ static int mdp_implement_read_v1(struct mdp_submit *user_job,
 #define CMDQ_MAX_META_COUNT 0x100000
 
 /* drop readback slot references and ion handles taken by a job */
-static void mdp_job_release_res(struct cmdqRecStruct *handle,
-	struct mdp_job_mapping *mapping_job)
+static void mdp_job_release_res(struct mdp_job_mapping *mapping_job)
 {
 	u32 i;
 
 	mutex_lock(&rb_slot_list_mutex);
-	for (i = 0; i < ARRAY_SIZE(handle->slot_ids); i++) {
-		if (handle->slot_ids[i] < 0 ||
-			handle->slot_ids[i] >= MAX_RB_SLOT_NUM)
-			continue;
-		if (rb_slot[handle->slot_ids[i]].ref_cnt)
-			rb_slot[handle->slot_ids[i]].ref_cnt--;
-		CMDQ_MSG("slot id %d, count-- > %d\n", handle->slot_ids[i],
-			rb_slot[handle->slot_ids[i]].ref_cnt);
-		handle->slot_ids[i] = -1;
+	for_each_set_bit(i, mapping_job->slots, MAX_RB_SLOT_NUM) {
+		/* last user of a slot whose owner closed in the meantime */
+		if (!--rb_slot[i].ref_cnt && !rb_slot[i].fp)
+			mdp_slot_free_locked(i);
 	}
+	bitmap_zero(mapping_job->slots, MAX_RB_SLOT_NUM);
 	mutex_unlock(&rb_slot_list_mutex);
 
 	for (i = 0; i < mapping_job->handle_count; i++)
@@ -833,7 +853,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 
 	if (status < 0) {
 		CMDQ_ERR("%s translate fail:%d\n", __func__, status);
-		mdp_job_release_res(handle, mapping_job);
+		mdp_job_release_res(mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		kfree(cmd_buf.va_base);
@@ -843,7 +863,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 	status = mdp_implement_read_v1(&user_job, handle, &cmd_buf);
 	if (status < 0) {
 		CMDQ_ERR("%s read_v1 fail:%d\n", __func__, status);
-		mdp_job_release_res(handle, mapping_job);
+		mdp_job_release_res(mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		kfree(cmd_buf.va_base);
@@ -851,7 +871,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 	}
 
 	if (cmdq_handle_flush_cmd_buf(handle, &cmd_buf)) {
-		mdp_job_release_res(handle, mapping_job);
+		mdp_job_release_res(mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		kfree(cmd_buf.va_base);
@@ -870,7 +890,7 @@ s32 mdp_ioctl_async_exec(struct file *pf, unsigned long param)
 		if (handle->thread != CMDQ_INVALID_THREAD)
 			cmdq_mdp_unlock_thread(handle);
 #endif
-		mdp_job_release_res(handle, mapping_job);
+		mdp_job_release_res(mapping_job);
 		cmdq_task_destroy(handle);
 		kfree(mapping_job);
 		goto done;
@@ -960,6 +980,10 @@ s32 mdp_ioctl_async_wait(unsigned long param)
 			CMDQ_MSG("find handle:%p with id:%llx\n",
 				handle, job_result.job_id);
 			list_del(&mapping_job->list_entry);
+#ifndef MDP_META_IN_LEGACY_V2
+			/* ours now, closing the submitter must not release it */
+			handle->node_private = NULL;
+#endif
 			break;
 		}
 
@@ -1012,7 +1036,7 @@ s32 mdp_ioctl_async_wait(unsigned long param)
 			exec_cost, handle);
 
 	/* release slot reference and ion handles on every path */
-	mdp_job_release_res(handle, mapping_job);
+	mdp_job_release_res(mapping_job);
 
 	kfree(mapping_job);
 	CMDQ_SYSTRACE_BEGIN("%s destroy\n", __func__);
@@ -1109,7 +1133,7 @@ s32 mdp_ioctl_free_readback_slots(void *fp, unsigned long param)
 {
 	struct mdp_readback free_req;
 	u32 free_slot_index, free_slot_group, free_slot;
-	dma_addr_t paStart = 0;
+	s32 status;
 
 	CMDQ_MSG("%s\n", __func__);
 
@@ -1152,21 +1176,13 @@ s32 mdp_ioctl_free_readback_slots(void *fp, unsigned long param)
 		mutex_unlock(&rb_slot_list_mutex);
 		return -EINVAL;
 	}
-	alloc_slot[free_slot_group] &= ~(1LL << free_slot);
-	if (alloc_slot[free_slot_group] != ~0UL)
-		alloc_slot_group &= ~(1LL << free_slot_group);
-
-	paStart = rb_slot[free_slot_index].pa_start;
-	rb_slot[free_slot_index].count = 0;
-	rb_slot[free_slot_index].pa_start = 0;
-	CMDQ_MSG("%s free 0x%pa in %d, fp:%p\n", __func__,
-		&paStart, free_slot_index, rb_slot[free_slot_index].fp);
-	rb_slot[free_slot_index].fp = NULL;
-	CMDQ_MSG("%s alloc slot[%d] %#llx, %#llx\n", __func__, free_slot_group,
+	status = mdp_slot_free_locked(free_slot_index);
+	CMDQ_MSG("%s free slot %u alloc slot[%d] %#llx, %#llx\n", __func__,
+		free_slot_index, free_slot_group,
 		alloc_slot[free_slot_group], alloc_slot_group);
 	mutex_unlock(&rb_slot_list_mutex);
 
-	return cmdq_free_write_addr(paStart, CMDQ_CLT_MDP);
+	return status;
 }
 
 s32 mdp_ioctl_read_readback_slots(unsigned long param)
@@ -1302,53 +1318,57 @@ done:
 }
 #endif
 
+/* take one job of a closing node out of the list */
+static struct mdp_job_mapping *mdp_job_detach_by_node(void *node)
+{
+	struct mdp_job_mapping *mapping_job, *found = NULL;
+
+	mutex_lock(&mdp_job_mapping_list_mutex);
+	list_for_each_entry(mapping_job, &job_mapping_list, list_entry) {
+		if (mapping_job->node == node) {
+			list_del(&mapping_job->list_entry);
+			found = mapping_job;
+			break;
+		}
+	}
+	mutex_unlock(&mdp_job_mapping_list_mutex);
+
+	return found;
+}
+
 void mdp_ioctl_free_job_by_node(void *node)
 {
-	struct mdp_job_mapping *mapping_job = NULL, *tmp = NULL;
+	struct mdp_job_mapping *mapping_job;
 
-	/* verify job handle */
-	mutex_lock(&mdp_job_mapping_list_mutex);
-	list_for_each_entry_safe(mapping_job, tmp, &job_mapping_list,
-		list_entry) {
-		if (mapping_job->node != node)
-			continue;
-
+	while ((mapping_job = mdp_job_detach_by_node(node))) {
 		CMDQ_LOG("[warn] %s job task handle %p\n",
 			__func__, mapping_job->job);
 
-		list_del(&mapping_job->list_entry);
-		mdp_job_release_res(mapping_job->job, mapping_job);
+		/* hardware may still use the buffers and slots of this job */
+		cmdq_mdp_wait(mapping_job->job, NULL);
+		mdp_job_release_res(mapping_job);
+		cmdq_task_destroy(mapping_job->job);
 		kfree(mapping_job);
 	}
-	mutex_unlock(&mdp_job_mapping_list_mutex);
 }
 
 void mdp_ioctl_free_readback_slots_by_node(void *fp)
 {
-	u32 i, free_slot_group, free_slot;
-	dma_addr_t paStart = 0;
-	u32 count = 0;
+	u32 i, count = 0;
 
 	CMDQ_MSG("%s, node:%p\n", __func__, fp);
 
 	mutex_lock(&rb_slot_list_mutex);
 	for (i = 0; i < ARRAY_SIZE(rb_slot); i++) {
-		if (rb_slot[i].fp != fp || rb_slot[i].ref_cnt)
+		if (rb_slot[i].fp != fp)
 			continue;
 
-		free_slot_group = i >> 6;
-		free_slot = i & 0x3f;
-		alloc_slot[free_slot_group] &= ~(1LL << free_slot);
-		if (alloc_slot[free_slot_group] != ~0UL)
-			alloc_slot_group &= ~(1LL << free_slot_group);
-		paStart = rb_slot[i].pa_start;
-		rb_slot[i].count = 0;
-		rb_slot[i].pa_start = 0;
-		rb_slot[i].fp = NULL;
-		CMDQ_MSG("%s free %pa in %u alloc slot[%d] %#llx, %#llx\n",
-			__func__, &paStart, i, free_slot_group,
-			alloc_slot[free_slot_group], alloc_slot_group);
-		cmdq_free_write_addr(paStart, CMDQ_CLT_MDP);
+		if (rb_slot[i].ref_cnt) {
+			/* a job of another node frees it when it is done */
+			rb_slot[i].fp = NULL;
+			continue;
+		}
+		mdp_slot_free_locked(i);
 		count++;
 	}
 	mutex_unlock(&rb_slot_list_mutex);

@@ -218,9 +218,8 @@ static int cmdq_release(struct inode *pInode, struct file *pFile)
 	 */
 	cmdq_mdp_release_task_by_file_node((void *)pNode);
 
-	/* release readback slots and write address owned by this fd */
+	/* release readback slots owned by this fd */
 	mdp_ioctl_free_readback_slots_by_node(pFile);
-	cmdq_free_write_addr_by_node(CMDQ_CLT_MDP, pFile);
 
 	kfree(pFile->private_data);
 	pFile->private_data = NULL;

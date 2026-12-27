@@ -1000,9 +1000,9 @@ static s32 cmdq_mdp_consume_handle(void)
 		/* flush handle */
 		err = cmdq_pkt_flush_async_ex(handle, 0, 0, false);
 		if (err < 0) {
-			/* change state so waiting thread may release it */
-			CMDQ_ERR("fail to flush handle:0x%p thread:%d\n",
-				handle, handle->thread);
+			/* state changed, waiting thread may have released it */
+			CMDQ_ERR("fail to flush handle:0x%p err:%d\n",
+				handle, err);
 			continue;
 		}
 
@@ -1173,9 +1173,6 @@ s32 cmdq_mdp_handle_create(struct cmdqRecStruct **handle_out)
 	handle->pkt->cur_pool.cnt = mdp_pool.cnt;
 	handle->pkt->cur_pool.limit = mdp_pool.limit;
 
-	/* readback slot ids use -1 as empty entry */
-	memset(handle->slot_ids, -1, sizeof(handle->slot_ids));
-
 	/* assign handle for mdp */
 	*handle_out = handle;
 
@@ -1193,6 +1190,13 @@ s32 cmdq_mdp_handle_sec_setup(struct cmdqSecDataStruct *secData,
 	if (!secData || !secData->is_secure)
 		return 0;
 
+	/* the secure world message holds no more than this */
+	if (secData->addrMetadataCount > CMDQ_IWC_MAX_ADDR_LIST_LENGTH) {
+		CMDQ_ERR("invalid sec metadata count:%u\n",
+			secData->addrMetadataCount);
+		return -EINVAL;
+	}
+
 #ifdef CMDQ_SECURE_MTEE_SUPPORT
 	if (handle->engineFlag & CMDQ_ENG_MTEE_GROUP_BITS)
 		cmdq_task_set_mtee(handle, true);
@@ -1208,13 +1212,21 @@ s32 cmdq_mdp_handle_sec_setup(struct cmdqSecDataStruct *secData,
 
 	/* copy isp meta */
 	handle->secData.ispMeta = secData->ispMeta;
+	/* task destroy frees these, so never leave a user pointer in there */
+	memset(handle->secData.ispMeta.ispBufs, 0,
+		sizeof(handle->secData.ispMeta.ispBufs));
 	for (i = 0; i < ARRAY_SIZE(secData->ispMeta.ispBufs); i++) {
-		if (!handle->secData.ispMeta.ispBufs[i].size ||
-			!secData->ispMeta.ispBufs[i].va) {
-			handle->secData.ispMeta.ispBufs[i].va = 0;
-			handle->secData.ispMeta.ispBufs[i].size = 0;
+		if (!secData->ispMeta.ispBufs[i].size ||
+			!secData->ispMeta.ispBufs[i].va)
+			continue;
+		if (secData->ispMeta.ispBufs[i].size > isp_iwc_buf_size[i]) {
+			CMDQ_ERR("isp buf %u size:%llu max:%u\n",
+				i, secData->ispMeta.ispBufs[i].size,
+				isp_iwc_buf_size[i]);
 			continue;
 		}
+		handle->secData.ispMeta.ispBufs[i].size =
+			secData->ispMeta.ispBufs[i].size;
 		handle->secData.ispMeta.ispBufs[i].va =
 			(cmdqU32Ptr_t)(unsigned long)vzalloc(
 			handle->secData.ispMeta.ispBufs[i].size);
@@ -1230,8 +1242,6 @@ s32 cmdq_mdp_handle_sec_setup(struct cmdqSecDataStruct *secData,
 			CMDQ_ERR("copy_from_user failed src:%#llx size:%#llx\n",
 				secData->ispMeta.ispBufs[i].va,
 				handle->secData.ispMeta.ispBufs[i].size);
-			kfree(CMDQ_U32_PTR(handle->secData.ispMeta.ispBufs[i].va));
-			handle->secData.ispMeta.ispBufs[i].size = 0;
 			return -ENOMEM;
 		}
 	}

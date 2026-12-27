@@ -1856,7 +1856,8 @@ static s32 cmdq_sec_insert_handle_from_thread_array_by_cookie(
 	struct cmdq_task *task, struct cmdq_sec_thread *thread,
 	const s32 cookie, const bool reset_thread)
 {
-	s32 err = 0, max_task = 0;
+	s32 max_task = 0;
+
 	if (!task || !thread) {
 		CMDQ_ERR(
 			"invalid param pTask:0x%p pThread:0x%p cookie:%d needReset:%d\n",
@@ -1907,7 +1908,8 @@ static s32 cmdq_sec_insert_handle_from_thread_array_by_cookie(
 		CMDQ_ERR("task_cnt:%u cannot more than %u task:%p thrd-idx:%u",
 			task->thread->task_cnt, max_task,
 			task, task->thread->idx);
-		err = -EMSGSIZE;
+		/* the slot still belongs to a running task */
+		return -EMSGSIZE;
 	}
 
 	thread->task_list[cookie % max_task] = task;
@@ -1957,6 +1959,9 @@ static void cmdq_sec_exec_task_async_impl(struct work_struct *work_item)
 
 	cmdq_sec_lock_secure_path();
 	do {
+		handle->state = TASK_STATE_BUSY;
+		handle->trigger = sched_clock();
+
 		/* insert handle to task list, and */
 		/* delay HW config when entry SWd */
 		spin_lock_irqsave(&cmdq_sec_task_list_lock, flags);
@@ -1978,9 +1983,7 @@ static void cmdq_sec_exec_task_async_impl(struct work_struct *work_item)
 
 		spin_unlock_irqrestore(&cmdq_sec_task_list_lock, flags);
 		if (err) {
-			cmdq_sec_task_callback(task->handle->pkt, err);
-
-			spin_lock_irqsave(&task->thread->chan->lock, flags);
+			spin_lock_irqsave(&cmdq_sec_task_list_lock, flags);
 			if (!task->thread->task_cnt)
 				CMDQ_ERR("thread:%u task_cnt:%u cannot below zero",
 					task->thread->idx, task->thread->task_cnt);
@@ -1995,12 +1998,14 @@ static void cmdq_sec_exec_task_async_impl(struct work_struct *work_item)
 				err, task, task->handle->pkt,
 				task->thread->idx, task->thread->task_cnt,
 				task->thread->wait_cookie, task->thread->next_cookie);
-			spin_unlock_irqrestore(&task->thread->chan->lock, flags);
+			spin_unlock_irqrestore(&cmdq_sec_task_list_lock, flags);
 
+			/* waiter may free the handle from here on */
+			cmdq_sec_task_callback(handle->pkt, err);
 			cmdq_sec_release_task(task);
+			status = err;
+			break;
 		}
-		handle->state = TASK_STATE_BUSY;
-		handle->trigger = sched_clock();
 
 		/* setup whole patah */
 		status = cmdq_sec_allocate_path_resource_unlocked(
@@ -2014,22 +2019,38 @@ static void cmdq_sec_exec_task_async_impl(struct work_struct *work_item)
 		/* execute */
 		status = cmdq_sec_exec_task_async_unlocked(handle, thread_id);
 		if (status) {
-			u32 cookie = thread->next_cookie;
+			const u32 slot = cookie % cmdq_max_task_in_secure_thread[
+				thread_id - CMDQ_MIN_SECURE_THREAD_ID];
+			bool owned;
 
-			CMDQ_ERR("[SEC]%s failed status:%d handle state:%d\n",
-				__func__, status, handle->state);
+			CMDQ_ERR("[SEC]%s failed status:%d cookie:%u\n",
+				__func__, status, cookie);
+
+			/* the timeout work may have finished this task already,
+			 * then task and handle are gone
+			 */
+			spin_lock_irqsave(&cmdq_sec_task_list_lock, flags);
+			owned = thread->task_list[slot] == task;
+			if (owned) {
+				cmdq_sec_remove_handle_from_thread_by_cookie(
+					thread, slot);
+				/* not run, so its cookie is free again, but a
+				 * timed out call may still have started it
+				 */
+				if (status != -ETIMEDOUT)
+					thread->next_cookie = cookie;
+			}
+			spin_unlock_irqrestore(&cmdq_sec_task_list_lock, flags);
+			if (!owned)
+				break;
 
 			/* config failed case, dump for more detail */
 			cmdq_core_attach_error_handle(handle, thread_id);
 			cmdq_core_turnoff_first_dump();
+			cmdq_sec_release_task(task);
 
-			spin_lock_irqsave(&cmdq_sec_task_list_lock, flags);
-			cmdq_sec_remove_handle_from_thread_by_cookie(
-				thread, cookie);
-
-			spin_unlock_irqrestore(&cmdq_sec_task_list_lock, flags);
-			handle->state = TASK_STATE_ERROR;
-
+			/* waiter may free the handle once it sees this */
+			smp_store_release(&handle->state, TASK_STATE_ERROR);
 		}
 
 	} while (0);
@@ -2082,6 +2103,9 @@ static int cmdq_mbox_send_data(struct mbox_chan *chan, void *data)
 		CMDQ_ERR(
 			"[SEC]%s leave chan:0x%p pkt:0x%p handle:0x%p status:%d\n",
 			__func__, chan, pkt, pkt->user_data, status);
+	/* pkt may be done and freed already unless this failed */
+	if (status)
+		cmdq_sec_task_callback(pkt, status);
 	return 0;
 }
 

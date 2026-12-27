@@ -185,7 +185,6 @@ static int cmdq_release(struct inode *pInode, struct file *pFile)
 	pFile->private_data = NULL;
 
 	mdp_ioctl_free_readback_slots_by_node(pFile);
-	cmdqCoreFreeWriteAddressByNode(pFile, CMDQ_CLT_MDP);
 
 	CMDQ_LOG("CMDQ driver release end\n");
 
