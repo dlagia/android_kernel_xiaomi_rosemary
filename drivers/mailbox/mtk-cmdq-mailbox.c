@@ -685,6 +685,7 @@ static void cmdq_task_exec(struct cmdq_pkt *pkt, struct cmdq_thread *thread)
 			list_entry);
 	if (!buf) {
 		cmdq_err("no command to execute");
+		cmdq_task_callback(pkt, -ENOMEM);
 		return;
 	}
 	dma_handle = buf->pa_base;
@@ -1559,8 +1560,7 @@ void cmdq_mbox_thread_remove_task(struct mbox_chan *chan,
 		cmdq_err("thread:%u empty after irq handle in timeout",
 			thread->idx);
 		cmdq_thread_resume(thread);
-		spin_unlock_irqrestore(&thread->chan->lock, flags);
-		return;
+		goto unlock;
 	}
 
 	pa_curr = cmdq_thread_get_pc(thread);
@@ -1578,8 +1578,7 @@ void cmdq_mbox_thread_remove_task(struct mbox_chan *chan,
 			typeof(*task), list_entry) &&
 			thread->dirty) {
 			/* task during error handling, skip */
-			spin_unlock_irqrestore(&thread->chan->lock, flags);
-			return;
+			goto unlock;
 		}
 
 		cmdq_task_exec_done(task, curr_task ? -ECONNABORTED : 0);
@@ -1591,8 +1590,7 @@ void cmdq_mbox_thread_remove_task(struct mbox_chan *chan,
 		cmdq_thread_resume(thread);
 		cmdq_thread_disable(cmdq, thread);
 		cmdq_clk_disable(cmdq);
-		spin_unlock_irqrestore(&thread->chan->lock, flags);
-		return;
+		goto unlock;
 	}
 
 	if (curr_task) {
@@ -1614,6 +1612,7 @@ void cmdq_mbox_thread_remove_task(struct mbox_chan *chan,
 
 	cmdq_thread_resume(thread);
 
+unlock:
 	spin_unlock_irqrestore(&thread->chan->lock, flags);
 
 	list_for_each_entry_safe(task, tmp, &removes, list_entry) {
@@ -1651,8 +1650,7 @@ static void cmdq_mbox_thread_stop(struct cmdq_thread *thread)
 		cmdq_err("thread:%u empty after irq handle in disable thread",
 			thread->idx);
 		cmdq_thread_resume(thread);
-		spin_unlock_irqrestore(&thread->chan->lock, flags);
-		return;
+		goto unlock;
 	}
 
 	list_for_each_entry_safe(task, tmp, &thread->task_busy_list,
@@ -1663,6 +1661,7 @@ static void cmdq_mbox_thread_stop(struct cmdq_thread *thread)
 
 	cmdq_thread_disable(cmdq, thread);
 	cmdq_clk_disable(cmdq);
+unlock:
 	spin_unlock_irqrestore(&thread->chan->lock, flags);
 
 	list_for_each_entry_safe(task, tmp, &removes, list_entry) {

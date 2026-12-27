@@ -1808,8 +1808,14 @@ s32 cmdq_pkt_flush_async(struct cmdq_pkt *pkt,
 
 	mutex_lock(&client->chan_mutex);
 	err = mbox_send_message(client->chan, pkt);
+#if IS_ENABLED(CONFIG_MTK_CMDQ_MBOX_EXT)
 	if (!pkt->task_alloc)
 		err = -ENOMEM;
+#endif
+	/*
+	 * Without EXT the callback reports a failed allocation, and the
+	 * waiter may already have freed pkt here.
+	 */
 	/* We can send next packet immediately, so just call txdone. */
 	mbox_client_txdone(client->chan, 0);
 	mutex_unlock(&client->chan_mutex);
