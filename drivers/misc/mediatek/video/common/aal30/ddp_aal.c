@@ -1704,6 +1704,7 @@ void disp_aal_flip_sram(void *cmdq, const char *caller)
 		hist_int = 0;
 	} else {
 		AAL_ERR("[SRAM] Error when get hist_apb in %s", caller);
+		return;
 	}
 	sram_cfg = (hist_int << 6)|(hist_apb << 5)|(1 << 4);
 	AAL_DBG("[SRAM] hist_apb(%d) hist_int(%d) 0x%08x in %s",

@@ -4963,7 +4963,7 @@ int primary_display_wait_for_dump(void)
 int primary_display_release_fence_fake(void)
 {
 	unsigned int layer_en = 0;
-	unsigned int addr = 0;
+	unsigned long addr = 0;
 	unsigned int fence_idx = -1;
 	unsigned int session = MAKE_DISP_SESSION(DISP_SESSION_PRIMARY, 0);
 	int i = 0;
@@ -4978,14 +4978,14 @@ int primary_display_release_fence_fake(void)
 		}
 
 		disp_sync_get_cached_layer_info(session, i,
-				&layer_en, (unsigned long *)&addr, &fence_idx);
+				&layer_en, &addr, &fence_idx);
 		if (fence_idx == -1) {
 			DISP_PR_INFO(
-				"find fence for layer %d,addr 0x%08x fail, unregistered\n",
+				"find fence for layer %d,addr 0x%08lx fail, unregistered\n",
 				     i, addr);
 		} else if (fence_idx < 0) {
 			DISP_PR_INFO(
-				"find fence idx for layer %d,addr 0x%08x fail,unknown\n",
+				"find fence idx for layer %d,addr 0x%08lx fail,unknown\n",
 				     i, addr);
 		} else {
 			if (layer_en)

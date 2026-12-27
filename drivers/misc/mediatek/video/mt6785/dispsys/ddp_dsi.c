@@ -2366,7 +2366,7 @@ static void DSI_DPHY_clk_setting(enum DISP_MODULE_ENUM module,
 					 FLD_RG_DSI_PLL_SDM_SSC_DELTA1,
 					 pdelta1);
 			DISPINFO(
-				"%S,PLL config:data_rate=%d,pcw_ratio=%d, delta1=%d,pdelta1=0x%x\n",
+				"%s,PLL config:data_rate=%d,pcw_ratio=%d, delta1=%d,pdelta1=0x%x\n",
 				__func__, data_Rate, pcw_ratio, delta1, pdelta1);
 		}
 	}

@@ -472,7 +472,7 @@ void dprec_logger_event_init(struct dprec_logger_event *p, char *name,
 	if (!p)
 		return;
 
-	scnprintf(p->name, ARRAY_SIZE(p->name), name);
+	scnprintf(p->name, ARRAY_SIZE(p->name), "%s", name);
 	if (mmp_root)
 		p->mmp = mmprofile_register_event(*mmp_root, name);
 	else
