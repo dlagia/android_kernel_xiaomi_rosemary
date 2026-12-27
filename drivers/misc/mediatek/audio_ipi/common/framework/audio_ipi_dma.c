@@ -639,6 +639,11 @@ int audio_ipi_dma_alloc_region(const uint8_t task,
 
 
 	for (i = 0; i < NUM_AUDIO_IPI_DMA_PATH; i++) {
+		/*
+		 * The read/write indexes advance in cache aligned steps, so the
+		 * region must be a multiple of the alignment as well.
+		 */
+		size[i] = DO_BYTE_ALIGN(size[i], g_cache_alilgn_mask[dsp_id]);
 		if (size[i] == 0) {
 			pr_debug("task %d, size[%d]: %u", task, i, size[i]);
 			continue;
@@ -700,11 +705,14 @@ int audio_ipi_dma_alloc_region(const uint8_t task,
 			task,
 			0,
 			NULL);
-	}
 #if defined(CONFIG_MTK_AUDIODSP_SUPPORT)
-	if (is_audio_use_adsp(dsp_id))
-		adsp_deregister_feature(AUDIO_CONTROLLER_FEATURE_ID);
+		if (is_audio_use_adsp(dsp_id))
+			adsp_deregister_feature(AUDIO_CONTROLLER_FEATURE_ID);
 #endif
+	} else {
+		/* release what was allocated and allow a later retry */
+		audio_ipi_dma_free_region(task);
+	}
 
 	return ret;
 }

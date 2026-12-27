@@ -245,6 +245,7 @@ static int parsing_ipi_msg_from_user_space(
 		hal_data_size = dma_info->hal_buf.data_size;
 		if (hal_data_size > MAX_DSP_DMA_WRITE_SIZE) {
 			DUMP_IPI_MSG("hal_data_size error!!", &ipi_msg);
+			retval = -EINVAL;
 			goto parsing_exit;
 		}
 		copy_hal_data = vmalloc(hal_data_size);
@@ -280,10 +281,14 @@ static int parsing_ipi_msg_from_user_space(
 			, copy_hal_data, hal_data_size, hal_wb_buf_size);
 		if (hal_wb_buf_size != 0 && hal_wb_buf_addr != NULL) {
 			/* alloc a dma for wb */
-			audio_ipi_dma_alloc(ipi_msg.task_scene,
-					    &dram_buf,
-					    &dram_buf_virt,
-					    hal_wb_buf_size);
+			retval = audio_ipi_dma_alloc(ipi_msg.task_scene,
+						     &dram_buf,
+						     &dram_buf_virt,
+						     hal_wb_buf_size);
+			if (retval != 0) {
+				pr_notice("wb dma alloc error!!");
+				goto parsing_exit;
+			}
 
 			wb_dram->memory_size = hal_wb_buf_size;
 			wb_dram->data_size = 0;

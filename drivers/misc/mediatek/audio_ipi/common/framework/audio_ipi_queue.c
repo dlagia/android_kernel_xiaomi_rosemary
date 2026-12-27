@@ -306,6 +306,40 @@ int flush_ipi_queue_handler(struct ipi_queue_handler_t *handler)
 }
 
 
+/* skip the messages their senders gave up on; rw_lock must be held */
+static void drop_canceled_msg(struct msg_queue_t *msg_queue)
+{
+	while (check_queue_empty(msg_queue) == false &&
+	       msg_queue->element[msg_queue->idx_r].msg == NULL) {
+		msg_queue->idx_r++;
+		if (msg_queue->idx_r >= msg_queue->k_element_size)
+			msg_queue->idx_r = 0;
+	}
+}
+
+
+/*
+ * The sender leaves before its turn: the message lives on its stack, and an
+ * entry nobody processes would block the queue forever.
+ */
+static void cancel_msg(struct msg_queue_t *msg_queue, int idx_msg)
+{
+	unsigned long flags = 0;
+	bool is_queue_empty = false;
+
+	spin_lock_irqsave(&msg_queue->rw_lock, flags);
+	msg_queue->element[idx_msg].msg = NULL;
+	drop_canceled_msg(msg_queue);
+	is_queue_empty = check_queue_empty(msg_queue);
+	spin_unlock_irqrestore(&msg_queue->rw_lock, flags);
+
+	if (is_queue_empty == false) {
+		dsb(SY);
+		wake_up_interruptible(&msg_queue->element[msg_queue->idx_r].wq);
+	}
+}
+
+
 /*
  * =============================================================================
  *                     main functions
@@ -396,6 +430,7 @@ int send_message(
 			}
 			if (!is_audio_task_dsp_ready(p_ipi_msg->task_scene)) {
 				DUMP_IPI_MSG("dsp not ready", p_ipi_msg);
+				cancel_msg(msg_queue, idx_msg);
 				return 0;
 			}
 			if (msg_queue->idx_r == idx_msg) {
@@ -424,6 +459,7 @@ int send_message(
 		if (retval != 0) {
 			DUMP_IPI_MSG("task queue timeout", p_ipi_msg);
 			pr_notice("retval: %d!!", retval);
+			cancel_msg(msg_queue, idx_msg);
 		} else if (msg_queue->idx_r == idx_msg) {
 			retval = process_message_in_queue(
 					 msg_queue, p_ipi_msg, idx_msg);
@@ -433,6 +469,7 @@ int send_message(
 				  idx_msg,
 				  msg_queue->enable);
 			DUMP_IPI_MSG("drop msg", p_ipi_msg);
+			cancel_msg(msg_queue, idx_msg);
 			retval = -1;
 		}
 	}
@@ -662,6 +699,7 @@ static int process_message_in_queue(
 	/* pop message from queue */
 	pop_msg(msg_queue, &p_ipi_msg_pop);
 	AUD_ASSERT(p_ipi_msg_pop == p_ipi_msg);
+	drop_canceled_msg(msg_queue);
 
 	/* wake up next message */
 	is_queue_empty = check_queue_empty(msg_queue);
