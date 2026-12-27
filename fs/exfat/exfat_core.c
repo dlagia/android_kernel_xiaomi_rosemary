@@ -4541,7 +4541,7 @@ s32 fat16_mount(struct super_block *sb, PBR_SECTOR_T *p_pbr)
 	FS_INFO_T *p_fs = &(EXFAT_SB(sb)->fs_info);
 	BD_INFO_T *p_bd = &(EXFAT_SB(sb)->bd_info);
 
-	if (p_bpb->num_fats == 0)
+	if ((p_bpb->num_fats == 0) || !is_power_of_2(p_bpb->sectors_per_clu))
 		return FFS_FORMATERR;
 
 	num_root_sectors = GET16(p_bpb->num_root_entries) << DENTRY_SIZE_BITS;
@@ -4597,7 +4597,7 @@ s32 fat32_mount(struct super_block *sb, PBR_SECTOR_T *p_pbr)
 	FS_INFO_T *p_fs = &(EXFAT_SB(sb)->fs_info);
 	BD_INFO_T *p_bd = &(EXFAT_SB(sb)->bd_info);
 
-	if (p_bpb->num_fats == 0)
+	if ((p_bpb->num_fats == 0) || !is_power_of_2(p_bpb->sectors_per_clu))
 		return FFS_FORMATERR;
 
 	p_fs->sectors_per_clu = p_bpb->sectors_per_clu;

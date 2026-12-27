@@ -2365,11 +2365,11 @@ static int parse_options(char *options, int silent, int *debug,
 			opts->codepage = option;
 			break;
 		case Opt_charset:
-			if (opts->iocharset != exfat_default_iocharset)
-				kfree(opts->iocharset);
 			iocharset = match_strdup(&args[0]);
 			if (!iocharset)
 				return -ENOMEM;
+			if (opts->iocharset != exfat_default_iocharset)
+				kfree(opts->iocharset);
 			opts->iocharset = iocharset;
 			break;
 		case Opt_namecase:
@@ -2565,6 +2565,7 @@ static int exfat_fill_super(struct super_block *sb, void *data, int silent)
 #endif
 	if (!sb->s_root) {
 		printk(KERN_ERR "[EXFAT] Getting the root inode failed\n");
+		root_inode = NULL; /* d_make_root sudah melepasnya */
 		goto out_fail2;
 	}
 
