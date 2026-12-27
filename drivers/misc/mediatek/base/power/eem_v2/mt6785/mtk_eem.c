@@ -4105,12 +4105,12 @@ static ssize_t eem_setmargin_proc_write(struct file *file,
 			const char __user *buffer, size_t count, loff_t *pos)
 {
 	int ret;
-	int aging_val[2];
+	int aging_val[2] = {0};
 	int i = 0;
 	int start_oft, end_oft;
 	char *buf = (char *) __get_free_page(GFP_USER);
 	struct eem_det *det = (struct eem_det *)PDE_DATA(file_inode(file));
-	char *tok;
+	char *tok, *tmp;
 	char *cmd_str = NULL;
 
 	FUNC_ENTER(FUNC_LV_HELP);
@@ -4132,12 +4132,14 @@ static ssize_t eem_setmargin_proc_write(struct file *file,
 
 	buf[count] = '\0';
 
-	cmd_str = strsep(&buf, " ");
-	if (cmd_str == NULL)
-		ret = -EINVAL;
+	ret = -EINVAL;
 
-	while ((tok = strsep(&buf, " ")) != NULL) {
-		if (i == 3) {
+	/* strsep() moves the pointer, keep buf for free_page() */
+	tmp = buf;
+	cmd_str = strsep(&tmp, " ");
+
+	while ((tok = strsep(&tmp, " ")) != NULL) {
+		if (i == ARRAY_SIZE(aging_val)) {
 			eem_error("number of arguments > 3!\n");
 			goto out;
 		}

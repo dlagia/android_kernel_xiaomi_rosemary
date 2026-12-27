@@ -586,6 +586,8 @@ static ssize_t cpufreq_cci_map_table_proc_write(struct file *file,
 		tag_pr_info(
 		"Usage: echo <L_idx> <B_idx> <result> <mode>\n");
 
+	free_page((unsigned long)buf);
+
 	return count;
 }
 /* cpufreq_cci_mode */
@@ -668,6 +670,8 @@ static ssize_t cpufreq_imax_enable_proc_write(struct file *file,
 #endif
 	}
 
+	free_page((unsigned long)buf);
+
 	return count;
 }
 
@@ -719,6 +723,8 @@ static ssize_t cpufreq_imax_thermal_protect_proc_write(struct file *file,
 		cpuhvfs_update_imax_thermal_state(state);
 #endif
 	}
+
+	free_page((unsigned long)buf);
 
 	return count;
 }

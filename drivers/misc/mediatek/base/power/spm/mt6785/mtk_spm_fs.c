@@ -434,565 +434,753 @@ static ssize_t show_pwr_ctrl(int id,
 {
 	char *p = buf;
 
-	p += sprintf(p, "pcm_flags = 0x%zx\n",
+	/* The full list does not fit in one sysfs page: cut the tail */
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS, 0));
-	p += sprintf(p, "pcm_flags_cust = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags_cust = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS_CUST, 0));
-	p += sprintf(p, "pcm_flags_cust_set = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags_cust_set = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS_CUST_SET, 0));
-	p += sprintf(p, "pcm_flags_cust_clr = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags_cust_clr = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS_CUST_CLR, 0));
-	p += sprintf(p, "pcm_flags1 = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags1 = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS1, 0));
-	p += sprintf(p, "pcm_flags1_cust = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags1_cust = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS1_CUST, 0));
-	p += sprintf(p, "pcm_flags1_cust_set = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags1_cust_set = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS1_CUST_SET, 0));
-	p += sprintf(p, "pcm_flags1_cust_clr = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"pcm_flags1_cust_clr = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_PCM_FLAGS1_CUST_CLR, 0));
-	p += sprintf(p, "timer_val = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"timer_val = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_TIMER_VAL, 0));
-	p += sprintf(p, "timer_val_cust = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"timer_val_cust = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_TIMER_VAL_CUST, 0));
-	p += sprintf(p, "timer_val_ramp_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"timer_val_ramp_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_TIMER_VAL_RAMP_EN, 0));
-	p += sprintf(p, "timer_val_ramp_en_sec = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"timer_val_ramp_en_sec = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_TIMER_VAL_RAMP_EN_SEC, 0));
-	p += sprintf(p, "wake_src = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"wake_src = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_WAKE_SRC, 0));
-	p += sprintf(p, "wake_src_cust = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"wake_src_cust = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_WAKE_SRC_CUST, 0));
-	p += sprintf(p, "wakelock_timer_val = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"wakelock_timer_val = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_WAKELOCK_TIMER_VAL, 0));
-	p += sprintf(p, "reg_srcclken0_ctl = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclken0_ctl = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKEN0_CTL, 0));
-	p += sprintf(p, "reg_srcclken1_ctl = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclken1_ctl = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKEN1_CTL, 0));
-	p += sprintf(p, "reg_spm_lock_infra_dcm = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_lock_infra_dcm = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_LOCK_INFRA_DCM, 0));
-	p += sprintf(p, "reg_srcclken_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclken_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKEN_MASK, 0));
-	p += sprintf(p, "reg_md1_c32rm_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md1_c32rm_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD1_C32RM_EN, 0));
-	p += sprintf(p, "reg_md2_c32rm_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md2_c32rm_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD2_C32RM_EN, 0));
-	p += sprintf(p, "reg_clksq0_sel_ctrl = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_clksq0_sel_ctrl = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CLKSQ0_SEL_CTRL, 0));
-	p += sprintf(p, "reg_clksq1_sel_ctrl = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_clksq1_sel_ctrl = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CLKSQ1_SEL_CTRL, 0));
-	p += sprintf(p, "reg_srcclken0_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclken0_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKEN0_EN, 0));
-	p += sprintf(p, "reg_srcclken1_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclken1_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKEN1_EN, 0));
-	p += sprintf(p, "reg_sysclk0_src_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sysclk0_src_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SYSCLK0_SRC_MASK_B, 0));
-	p += sprintf(p, "reg_sysclk1_src_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sysclk1_src_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SYSCLK1_SRC_MASK_B, 0));
-	p += sprintf(p, "reg_wfi_op = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_wfi_op = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_WFI_OP, 0));
-	p += sprintf(p, "reg_wfi_type = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_wfi_type = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_WFI_TYPE, 0));
-	p += sprintf(p, "reg_mp0_cputop_idle_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_mp0_cputop_idle_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MP0_CPUTOP_IDLE_MASK, 0));
-	p += sprintf(p, "reg_mp1_cputop_idle_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_mp1_cputop_idle_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MP1_CPUTOP_IDLE_MASK, 0));
-	p += sprintf(p, "reg_mcusys_idle_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_mcusys_idle_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MCUSYS_IDLE_MASK, 0));
-	p += sprintf(p, "reg_md_apsrc_1_sel = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_apsrc_1_sel = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_APSRC_1_SEL, 0));
-	p += sprintf(p, "reg_md_apsrc_0_sel = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_apsrc_0_sel = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_APSRC_0_SEL, 0));
-	p += sprintf(p, "reg_conn_apsrc_sel = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_apsrc_sel = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_APSRC_SEL, 0));
-	p += sprintf(p, "reg_spm_apsrc_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_apsrc_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_APSRC_REQ, 0));
-	p += sprintf(p, "reg_spm_f26m_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_f26m_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_F26M_REQ, 0));
-	p += sprintf(p, "reg_spm_infra_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_infra_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_INFRA_REQ, 0));
-	p += sprintf(p, "reg_spm_vrf18_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_vrf18_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_VRF18_REQ, 0));
-	p += sprintf(p, "reg_spm_ddr_en_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_ddr_en_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_DDR_EN_REQ, 0));
-	p += sprintf(p, "reg_spm_ddr_en2_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_ddr_en2_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_DDR_EN2_REQ, 0));
-	p += sprintf(p, "reg_spm_dvfs_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_dvfs_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_DVFS_REQ, 0));
-	p += sprintf(p, "reg_spm_sw_mailbox_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_sw_mailbox_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_SW_MAILBOX_REQ, 0));
-	p += sprintf(p, "reg_spm_sspm_mailbox_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_sspm_mailbox_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_SSPM_MAILBOX_REQ, 0));
-	p += sprintf(p, "reg_spm_adsp_mailbox_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_adsp_mailbox_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_ADSP_MAILBOX_REQ, 0));
-	p += sprintf(p, "reg_spm_scp_mailbox_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_scp_mailbox_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_SCP_MAILBOX_REQ, 0));
-	p += sprintf(p, "reg_spm_mcusys_pwr_event_req = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_mcusys_pwr_event_req = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_MCUSYS_PWR_EVENT_REQ, 0));
-	p += sprintf(p, "cpu_md_dvfs_sop_force_on = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"cpu_md_dvfs_sop_force_on = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_CPU_MD_DVFS_SOP_FORCE_ON, 0));
-	p += sprintf(p, "reg_md_srcclkena_0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_srcclkena_0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_SRCCLKENA_0_MASK_B, 0));
-	p += sprintf(p, "reg_md_srcclkena2infra_req_0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_srcclkena2infra_req_0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_SRCCLKENA2INFRA_REQ_0_MASK_B, 0));
-	p += sprintf(p, "reg_md_apsrc2infra_req_0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_apsrc2infra_req_0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_APSRC2INFRA_REQ_0_MASK_B, 0));
-	p += sprintf(p, "reg_md_apsrc_req_0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_apsrc_req_0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_APSRC_REQ_0_MASK_B, 0));
-	p += sprintf(p, "reg_md_vrf18_req_0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_vrf18_req_0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_VRF18_REQ_0_MASK_B, 0));
-	p += sprintf(p, "reg_md_ddr_en_0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_ddr_en_0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_DDR_EN_0_MASK_B, 0));
-	p += sprintf(p, "reg_md_ddr_en2_0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_ddr_en2_0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_DDR_EN2_0_MASK_B, 0));
-	p += sprintf(p, "reg_md_srcclkena_1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_srcclkena_1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_SRCCLKENA_1_MASK_B, 0));
-	p += sprintf(p, "reg_md_srcclkena2infra_req_1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_srcclkena2infra_req_1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_SRCCLKENA2INFRA_REQ_1_MASK_B, 0));
-	p += sprintf(p, "reg_md_apsrc2infra_req_1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_apsrc2infra_req_1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_APSRC2INFRA_REQ_1_MASK_B, 0));
-	p += sprintf(p, "reg_md_apsrc_req_1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_apsrc_req_1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_APSRC_REQ_1_MASK_B, 0));
-	p += sprintf(p, "reg_md_vrf18_req_1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_vrf18_req_1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_VRF18_REQ_1_MASK_B, 0));
-	p += sprintf(p, "reg_md_ddr_en_1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_ddr_en_1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_DDR_EN_1_MASK_B, 0));
-	p += sprintf(p, "reg_md_ddr_en2_1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md_ddr_en2_1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD_DDR_EN2_1_MASK_B, 0));
-	p += sprintf(p, "reg_conn_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_conn_srcclkenb_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_srcclkenb_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_SRCCLKENB_MASK_B, 0));
-	p += sprintf(p, "reg_conn_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_conn_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_conn_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_conn_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_conn_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_srcclkeni0_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclkeni0_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKENI0_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_srcclkeni0_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclkeni0_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKENI0_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_srcclkeni1_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclkeni1_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKENI1_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_srcclkeni1_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclkeni1_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKENI1_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_srcclkeni2_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclkeni2_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKENI2_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_srcclkeni2_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_srcclkeni2_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SRCCLKENI2_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_infrasys_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_infrasys_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_INFRASYS_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_infrasys_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_infrasys_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_INFRASYS_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_infrasys_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_infrasys_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_INFRASYS_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_md32_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md32_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD32_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_conn_vfe28_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_vfe28_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_VFE28_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_md32_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md32_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD32_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_md32_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md32_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD32_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_md32_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md32_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD32_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_md32_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md32_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD32_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_md32_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_md32_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MD32_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_scp_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_scp_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SCP_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_scp_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_scp_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SCP_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_scp_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_scp_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SCP_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_scp_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_scp_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SCP_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_scp_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_scp_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SCP_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_scp_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_scp_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SCP_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_ufs_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_ufs_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_UFS_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_ufs_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_ufs_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_UFS_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_ufs_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_ufs_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_UFS_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_ufs_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_ufs_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_UFS_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_ufs_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_ufs_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_UFS_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_ufs_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_ufs_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_UFS_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_disp0_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_disp0_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_DISP0_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_disp0_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_disp0_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_DISP0_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_disp0_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_disp0_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_DISP0_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_disp1_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_disp1_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_DISP1_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_disp1_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_disp1_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_DISP1_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_disp1_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_disp1_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_DISP1_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_gce_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_gce_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_GCE_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_gce_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_gce_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_GCE_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_gce_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_gce_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_GCE_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_gce_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_gce_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_GCE_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_gce_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_gce_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_GCE_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_emi_ch0_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_emi_ch0_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_EMI_CH0_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_emi_ch1_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_emi_ch1_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_EMI_CH1_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_emi_ch0_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_emi_ch0_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_EMI_CH0_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_emi_ch1_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_emi_ch1_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_EMI_CH1_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_dvfsrc_event_trigger_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_dvfsrc_event_trigger_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_DVFSRC_EVENT_TRIGGER_MASK_B, 0));
-	p += sprintf(p, "reg_sw2spm_int0_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sw2spm_int0_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SW2SPM_INT0_MASK_B, 0));
-	p += sprintf(p, "reg_sw2spm_int1_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sw2spm_int1_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SW2SPM_INT1_MASK_B, 0));
-	p += sprintf(p, "reg_sw2spm_int2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sw2spm_int2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SW2SPM_INT2_MASK_B, 0));
-	p += sprintf(p, "reg_sw2spm_int3_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sw2spm_int3_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SW2SPM_INT3_MASK_B, 0));
-	p += sprintf(p, "reg_sc_adsp2spm_wakeup_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sc_adsp2spm_wakeup_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SC_ADSP2SPM_WAKEUP_MASK_B, 0));
-	p += sprintf(p, "reg_sc_sspm2spm_wakeup_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sc_sspm2spm_wakeup_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SC_SSPM2SPM_WAKEUP_MASK_B, 0));
-	p += sprintf(p, "reg_sc_scp2spm_wakeup_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_sc_scp2spm_wakeup_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SC_SCP2SPM_WAKEUP_MASK_B, 0));
-	p += sprintf(p, "reg_csyspwrreq_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_csyspwrreq_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CSYSPWRREQ_MASK, 0));
-	p += sprintf(p, "reg_spm_srcclkena_reserved_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_srcclkena_reserved_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_SRCCLKENA_RESERVED_MASK_B, 0));
-	p += sprintf(p, "reg_spm_infra_req_reserved_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_infra_req_reserved_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_INFRA_REQ_RESERVED_MASK_B, 0));
-	p += sprintf(p, "reg_spm_apsrc_req_reserved_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_apsrc_req_reserved_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_APSRC_REQ_RESERVED_MASK_B, 0));
-	p += sprintf(p, "reg_spm_vrf18_req_reserved_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_vrf18_req_reserved_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_VRF18_REQ_RESERVED_MASK_B, 0));
-	p += sprintf(p, "reg_spm_ddr_en_reserved_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_ddr_en_reserved_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_DDR_EN_RESERVED_MASK_B, 0));
-	p += sprintf(p, "reg_spm_ddr_en2_reserved_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_spm_ddr_en2_reserved_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_SPM_DDR_EN2_RESERVED_MASK_B, 0));
-	p += sprintf(p, "reg_audio_dsp_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_audio_dsp_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_AUDIO_DSP_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_audio_dsp_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_audio_dsp_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_AUDIO_DSP_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_audio_dsp_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_audio_dsp_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_AUDIO_DSP_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_audio_dsp_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_audio_dsp_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_AUDIO_DSP_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_audio_dsp_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_audio_dsp_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_AUDIO_DSP_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_audio_dsp_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_audio_dsp_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_AUDIO_DSP_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_mcusys_pwr_event_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_mcusys_pwr_event_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MCUSYS_PWR_EVENT_MASK_B, 0));
-	p += sprintf(p, "reg_msdc0_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc0_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC0_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_msdc0_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc0_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC0_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_msdc0_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc0_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC0_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_msdc0_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc0_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC0_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_msdc0_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc0_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC0_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_msdc0_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc0_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC0_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_conn_srcclkenb2pwrap_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_conn_srcclkenb2pwrap_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CONN_SRCCLKENB2PWRAP_MASK_B, 0));
-	p += sprintf(p, "ccif_event_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"ccif_event_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_CCIF_EVENT_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core0_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core0_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE0_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core0_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core0_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE0_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core0_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core0_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE0_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core0_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core0_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE0_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core0_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core0_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE0_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core1_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core1_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE1_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core1_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core1_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE1_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core1_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core1_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE1_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core1_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core1_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE1_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core1_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core1_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE1_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core2_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core2_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE2_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core2_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core2_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE2_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core2_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core2_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE2_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core2_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core2_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE2_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core2_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core2_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE2_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core2_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core2_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE2_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_mcusys_merge_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_mcusys_merge_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MCUSYS_MERGE_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_mcusys_merge_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_mcusys_merge_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MCUSYS_MERGE_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_mcusys_merge_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_mcusys_merge_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MCUSYS_MERGE_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core0_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core0_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE0_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_apu_core1_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_apu_core1_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_APU_CORE1_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_cg_check_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_cg_check_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CG_CHECK_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_cg_check_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_cg_check_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_CG_CHECK_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_wakeup_event_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_wakeup_event_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_WAKEUP_EVENT_MASK, 0));
-	p += sprintf(p, "reg_ext_wakeup_event_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_ext_wakeup_event_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_EXT_WAKEUP_EVENT_MASK, 0));
-	p += sprintf(p, "reg_msdc1_srcclkena_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_srcclkena_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_SRCCLKENA_MASK_B, 0));
-	p += sprintf(p, "reg_msdc1_infra_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_infra_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_INFRA_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_msdc1_apsrc_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_apsrc_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_APSRC_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_msdc1_vrf18_req_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_vrf18_req_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_VRF18_REQ_MASK_B, 0));
-	p += sprintf(p, "reg_msdc1_ddr_en_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_ddr_en_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_DDR_EN_MASK_B, 0));
-	p += sprintf(p, "reg_msdc1_ddr_en2_mask_b = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_ddr_en2_mask_b = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_DDR_EN2_MASK_B, 0));
-	p += sprintf(p, "reg_msdc1_srcclkena_ack_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_srcclkena_ack_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_SRCCLKENA_ACK_MASK, 0));
-	p += sprintf(p, "reg_msdc1_infra_ack_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_infra_ack_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_INFRA_ACK_MASK, 0));
-	p += sprintf(p, "reg_msdc1_apsrc_ack_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_apsrc_ack_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_APSRC_ACK_MASK, 0));
-	p += sprintf(p, "reg_msdc1_vrf18_ack_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_vrf18_ack_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_VRF18_ACK_MASK, 0));
-	p += sprintf(p, "reg_msdc1_ddr_en_ack_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_ddr_en_ack_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_DDR_EN_ACK_MASK, 0));
-	p += sprintf(p, "reg_msdc1_ddr_en2_ack_mask = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"reg_msdc1_ddr_en2_ack_mask = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_REG_MSDC1_DDR_EN2_ACK_MASK, 0));
-	p += sprintf(p, "mp0_cpu0_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu0_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU0_WFI_EN, 0));
-	p += sprintf(p, "mp0_cpu1_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu1_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU1_WFI_EN, 0));
-	p += sprintf(p, "mp0_cpu2_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu2_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU2_WFI_EN, 0));
-	p += sprintf(p, "mp0_cpu3_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu3_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU3_WFI_EN, 0));
-	p += sprintf(p, "mp0_cpu4_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu4_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU4_WFI_EN, 0));
-	p += sprintf(p, "mp0_cpu5_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu5_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU5_WFI_EN, 0));
-	p += sprintf(p, "mp0_cpu6_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu6_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU6_WFI_EN, 0));
-	p += sprintf(p, "mp0_cpu7_wfi_en = 0x%zx\n",
+	p += scnprintf(p, buf + PAGE_SIZE - p,
+		"mp0_cpu7_wfi_en = 0x%zx\n",
 		SMC_CALL(GET_PWR_CTRL_ARGS,
 			id, PW_MP0_CPU7_WFI_EN, 0));
 
