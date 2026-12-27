@@ -844,6 +844,7 @@ static int vcu_gce_cmd_flush(struct mtk_vcu *vcu,
 	struct gce_cmds *cmds;
 	unsigned int suspend_block_cnt = 0;
 	unsigned int core_id;
+	unsigned int cmd_cnt;
 
 	vcu_dbg_log("[VCU] %s +\n", __func__);
 
@@ -923,6 +924,13 @@ static int vcu_gce_cmd_flush(struct mtk_vcu *vcu,
 	if (j < 0) {
 		return -EINVAL;
 	}
+
+	pkt_ptr = cmdq_pkt_create(cl);
+	if (IS_ERR_OR_NULL(pkt_ptr)) {
+		pr_info("[VCU] cmdq_pkt_create fail\n");
+		return -ENOMEM;
+	}
+	buff.pkt_ptr = pkt_ptr;
 	time_check_end(100, strlen(vcodec_param_string));
 
 	time_check_start();
@@ -960,16 +968,11 @@ static int vcu_gce_cmd_flush(struct mtk_vcu *vcu,
 	time_check_end(100, strlen(vcodec_param_string));
 
 	time_check_start();
-	pkt_ptr = cmdq_pkt_create(cl);
-	if (IS_ERR_OR_NULL(pkt_ptr)) {
-		pr_info("[VCU] cmdq_pkt_create fail\n");
-		pkt_ptr = NULL;
-	}
-	buff.pkt_ptr = pkt_ptr;
-
-	if (cmds->cmd_cnt >= VCODEC_CMDQ_CMD_MAX) {
-		pr_info("[VCU] cmd_cnt (%d) overflow!!\n", cmds->cmd_cnt);
-		cmds->cmd_cnt = VCODEC_CMDQ_CMD_MAX;
+	/* cmds is shared, a concurrent flush can rewrite cmd_cnt */
+	cmd_cnt = READ_ONCE(cmds->cmd_cnt);
+	if (cmd_cnt >= VCODEC_CMDQ_CMD_MAX) {
+		pr_info("[VCU] cmd_cnt (%d) overflow!!\n", cmd_cnt);
+		cmd_cnt = VCODEC_CMDQ_CMD_MAX;
 		ret = -EINVAL;
 	}
 
@@ -1016,7 +1019,7 @@ static int vcu_gce_cmd_flush(struct mtk_vcu *vcu,
 	}
 #endif
 
-	for (i = 0; i < cmds->cmd_cnt; i++) {
+	for (i = 0; i < cmd_cnt; i++) {
 		vcu_set_gce_cmd(pkt_ptr, vcu, q, cmds->cmd[i],
 			cmds->addr[i], cmds->data[i],
 			cmds->mask[i], vcu->gce_gpr[core_id],
@@ -1033,7 +1036,7 @@ static int vcu_gce_cmd_flush(struct mtk_vcu *vcu,
 	pr_info("[VCU][%d] %s: buff %p type %d cnt %d order %d pkt %p hndl %llx %d %d\n",
 		core_id, __func__, &vcu_ptr->gce_info[j].buff[i],
 		buff.cmdq_buff.codec_type,
-		cmds->cmd_cnt, buff.cmdq_buff.flush_order, pkt_ptr,
+		cmd_cnt, buff.cmdq_buff.flush_order, pkt_ptr,
 		buff.cmdq_buff.gce_handle, ret, j);
 
 	/* flush cmd async */
