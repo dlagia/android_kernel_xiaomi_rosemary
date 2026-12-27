@@ -1758,6 +1758,7 @@ static int m4u_debug_freemva_set(void *data, u64 val)
 
 static int m4u_debug_freemva_get(void *data, u64 *val)
 {
+	*val = 0;
 	return 0;
 }
 
