@@ -14,6 +14,7 @@
  * GNU General Public License for more details.
  */
 
+#include <linux/genalloc.h>
 #include <linux/io.h>
 #include <linux/module.h>
 #include <linux/pm_runtime.h>
@@ -38,6 +39,7 @@
 #if defined(CONFIG_SND_SOC_MTK_AUDIO_DSP)
 #include "../audio_dsp/mtk-dsp-common_define.h"
 #include "../audio_dsp/mtk-dsp-common.h"
+#include "../audio_dsp/mtk-dsp-mem-control.h"
 #endif
 
 #if defined(CONFIG_MTK_AUDIODSP_SUPPORT)
@@ -174,6 +176,40 @@ void mtk_afe_fe_shutdown(struct snd_pcm_substream *substream,
 }
 EXPORT_SYMBOL_GPL(mtk_afe_fe_shutdown);
 
+/*
+ * Give the current buffer back to the allocator it came from. The mixer
+ * switches that select the allocator may have changed since hw_params, so
+ * look at the buffer and not at the switches.
+ */
+static int mtk_afe_fe_free_buffer(struct mtk_base_afe *afe,
+				  struct snd_pcm_substream *substream)
+{
+	struct snd_pcm_runtime *runtime = substream->runtime;
+#if defined(CONFIG_SND_SOC_MTK_AUDIO_DSP)
+	struct gen_pool *pool;
+#endif
+
+#if defined(CONFIG_SND_SOC_MTK_SRAM)
+	mtk_audio_sram_free(afe->sram, substream);
+#endif
+
+	if (runtime->dma_buffer_p)
+		return snd_pcm_lib_free_pages(substream);
+
+#if defined(CONFIG_SND_SOC_MTK_AUDIO_DSP)
+	pool = mtk_get_adsp_dram_gen_pool(AUDIO_DSP_AFE_SHARE_MEM_ID);
+	if (pool && runtime->dma_area && runtime->dma_bytes &&
+	    addr_in_gen_pool(pool, (unsigned long)runtime->dma_area,
+			     runtime->dma_bytes))
+		gen_pool_free(pool, (unsigned long)runtime->dma_area,
+			      runtime->dma_bytes);
+#endif
+
+	/* SRAM, mmap and reserved memory: only forget the address */
+	snd_pcm_set_runtime_buffer(substream, NULL);
+	return 0;
+}
+
 int mtk_afe_fe_hw_params(struct snd_pcm_substream *substream,
 			 struct snd_pcm_hw_params *params,
 			 struct snd_soc_dai *dai)
@@ -186,6 +222,9 @@ int mtk_afe_fe_hw_params(struct snd_pcm_substream *substream,
 	unsigned int channels = params_channels(params);
 	unsigned int rate = params_rate(params);
 	snd_pcm_format_t format = params_format(params);
+
+	/* hw_params may be called several times, free the old buffer first */
+	mtk_afe_fe_free_buffer(afe, substream);
 
 #if defined(CONFIG_MTK_ION)
 	// mmap don't alloc buffer
@@ -224,12 +263,6 @@ int mtk_afe_fe_hw_params(struct snd_pcm_substream *substream,
 #endif
 
 #if defined(CONFIG_SND_SOC_MTK_SRAM)
-	/*
-	 * hw_params may be called several time,
-	 * free sram of this substream first
-	 */
-	mtk_audio_sram_free(afe->sram, substream);
-
 	substream->runtime->dma_bytes = params_buffer_bytes(params);
 
 #if defined(CONFIG_MTK_VOW_SUPPORT)
@@ -414,39 +447,9 @@ int mtk_afe_fe_hw_free(struct snd_pcm_substream *substream,
 		return mtk_scp_ultra_free_mem(substream, afe);
 #endif
 
-	if (memif->using_sram) {
-		memif->using_sram = 0;
-		return mtk_audio_sram_free(afe->sram, substream);
-	}
-
-#if defined(CONFIG_MTK_ION)
-	// mmap don't free buffer
-	if (memif->use_mmap_share_mem != 0)
-		return 0;
+	memif->using_sram = 0;
 #endif
-
-#if defined(CONFIG_SND_SOC_MTK_AUDIO_DSP)
-	if (memif->use_adsp_share_mem == true)
-		return mtk_adsp_free_mem(substream,
-					 substream->runtime->dma_bytes,
-					 rtd->cpu_dai->id);
-
-	return snd_pcm_lib_free_pages(substream);
-#else
-	return snd_pcm_lib_free_pages(substream);
-#endif
-#else
-#if defined(CONFIG_SND_SOC_MTK_AUDIO_DSP)
-	if (memif->use_adsp_share_mem == true)
-		return mtk_adsp_free_mem(substream,
-					 substream->runtime->dma_bytes,
-					 rtd->cpu_dai->id);
-
-	return snd_pcm_lib_free_pages(substream);
-#else
-	return snd_pcm_lib_free_pages(substream);
-#endif
-#endif
+	return mtk_afe_fe_free_buffer(afe, substream);
 }
 EXPORT_SYMBOL_GPL(mtk_afe_fe_hw_free);
 

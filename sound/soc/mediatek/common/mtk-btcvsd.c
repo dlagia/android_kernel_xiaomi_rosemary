@@ -487,7 +487,8 @@ int mtk_btcvsd_write_to_bt(struct mtk_btcvsd_snd *bt,
 			break;
 		}
 	}
-	if (new_ap_addr_tx) {
+	if (new_ap_addr_tx && bt->tx->buffer_info.num_valid_addr <
+			      ARRAY_SIZE(bt->tx->buffer_info.bt_sram_addr)) {
 		unsigned int next_idx;
 
 		spin_lock_irqsave(&bt->tx_lock, flags);
@@ -958,6 +959,8 @@ static int mtk_pcm_btcvsd_close(struct snd_pcm_substream *substream)
 	dev_dbg(bt->dev, "%s(), stream %d\n", __func__, substream->stream);
 
 	mtk_btcvsd_snd_set_state(bt, bt_stream, BT_SCO_STATE_IDLE);
+	/* the other stream may keep the irq on: wait for a running handler */
+	synchronize_irq(bt->irq_id);
 	bt_stream->substream = NULL;
 	return 0;
 }
