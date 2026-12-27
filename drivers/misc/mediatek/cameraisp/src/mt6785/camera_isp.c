@@ -1818,8 +1818,7 @@ static int ISP_ReadReg(struct ISP_REG_IO_STRUCT *pRegIo)
 
 	pTmp = pReg;
 	for (i = 0; i < pRegIo->Count; i++) {
-		if ((regBase + pTmp->Addr) <
-			(regBase + ispRange)) {
+		if ((pTmp->Addr < ispRange) && !(pTmp->Addr & 0x3)) {
 			pTmp->Val = ISP_RD32(regBase + pTmp->Addr);
 		} else {
 			LOG_DBG("Wrong address(0x%lx)\n",
@@ -1924,7 +1923,7 @@ static int ISP_WriteRegToHw(
 			(unsigned long)(pReg[i].Addr),
 			(unsigned int)(pReg[i].Val));
 
-		if (((regBase + pReg[i].Addr) < (regBase + ispRange)))
+		if ((pReg[i].Addr < ispRange) && !(pReg[i].Addr & 0x3))
 			ISP_WR32(regBase + pReg[i].Addr, pReg[i].Val);
 		else
 			LOG_DBG("wrong address(0x%lx)\n",
@@ -1944,7 +1943,7 @@ static int ISP_WriteReg(struct ISP_REG_IO_STRUCT *pRegIo)
 	int Ret = 0;
 	struct ISP_REG_STRUCT *pData = NULL;
 
-	if ((pRegIo->Count * sizeof(struct ISP_REG_STRUCT)) > 0xFFFFF000) {
+	if ((pRegIo->Count == 0) || (pRegIo->Count > ISP_REG_RANGE)) {
 		LOG_DBG("pRegIo->Count error");
 		Ret = -EFAULT;
 		goto EXIT;
@@ -4004,6 +4003,14 @@ static long ISP_ioctl(struct file *pFile,
 				if (ptbl->pIonFd[jump + i] == IonNode.memID)
 					break;
 			}
+			/* User might allocate a big memory
+			 * and divid it into many buffers,
+			 * the ion FD of these buffers is the same,
+			 * so we must check there
+			 * has no users take this memory
+			 */
+			if (i < _ion_keep_max_)
+				ptbl->pIonCt[jump + i]++;
 			spin_unlock(&(ptbl->pLock[IonNode.dmaPort]));
 			/* */
 			if (i < _ion_keep_max_) {
@@ -4015,14 +4022,6 @@ static long ISP_ioctl(struct file *pFile,
 						i, IonNode.memID,
 						ptbl->pIonHnd[jump + i]);
 				}
-				/* User might allocate a big memory
-				 * and divid it into many buffers,
-				 * the ion FD of these buffers is the same,
-				 * so we must check there
-				 * has no users take this memory
-				 */
-				ptbl->pIonCt[jump + i]++;
-
 				break;
 			}
 			/* */
@@ -4388,7 +4387,8 @@ static long ISP_ioctl(struct file *pFile,
 		}
 
 		if ((SMI_LARB_BASE[larbInfo.LarbNum] == NULL) ||
-			(larbInfo.regOffset >= 0x1000)) {
+			(larbInfo.regOffset >= 0x1000) ||
+			(larbInfo.regOffset & 0x3)) {
 			LOG_DBG(
 				"Wrong SMI_LARB port=%d base addr=%p offset=0x%x\n",
 				larbInfo.LarbNum,
@@ -4851,12 +4851,14 @@ static int ISP_open(
 		LOG_DBG(
 			"ERROR: kmalloc failed, (process, pid, tgid)=(%s, %d, %d)\n",
 			current->comm, current->pid, current->tgid);
-		Ret = -ENOMEM;
-	} else {
-		pUserInfo = (struct ISP_USER_INFO_STRUCT *)pFile->private_data;
-		pUserInfo->Pid = current->pid;
-		pUserInfo->Tid = current->tgid;
+		/* release() is not called for a failed open: do not count it */
+		spin_unlock(&(IspInfo.SpinLockIspRef));
+		mutex_unlock(&open_isp_mutex);
+		return -ENOMEM;
 	}
+	pUserInfo = (struct ISP_USER_INFO_STRUCT *)pFile->private_data;
+	pUserInfo->Pid = current->pid;
+	pUserInfo->Tid = current->tgid;
 	/*  */
 	if (IspInfo.UserCount > 0) {
 		IspInfo.UserCount++;
@@ -4902,6 +4904,11 @@ static int ISP_open(
 	IspInfo.BufInfo.Read.Status = ISP_BUF_STATUS_EMPTY;
 	if (IspInfo.BufInfo.Read.pData == NULL) {
 		LOG_DBG("ERROR: BufRead kmalloc failed\n");
+		spin_lock(&(IspInfo.SpinLockIspRef));
+		IspInfo.UserCount--;
+		spin_unlock(&(IspInfo.SpinLockIspRef));
+		kfree(pFile->private_data);
+		pFile->private_data = NULL;
 		Ret = -ENOMEM;
 		goto EXIT;
 	}

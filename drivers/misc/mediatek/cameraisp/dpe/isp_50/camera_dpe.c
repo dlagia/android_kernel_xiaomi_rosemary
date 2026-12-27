@@ -3186,6 +3186,8 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				Ret = -EFAULT;
 				goto EXIT;
 			}
+			/* Also covers the shared enqueue struct */
+			mutex_lock(&gDpeDveMutex);
 			if (copy_from_user(
 				g_DveEnqueReq_Struct.DveFrameConfig,
 				(void *)dpe_DveReq.m_pDpeConfig,
@@ -3194,11 +3196,10 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				LOG_INF(
 				    "copy DVEConfig from request is fail!!\n");
 				Ret = -EFAULT;
+				mutex_unlock(&gDpeDveMutex);
 				goto EXIT;
 			}
 
-			/* Protect the Multi Process */
-			mutex_lock(&gDpeDveMutex);
 
 			spin_lock_irqsave(
 				&(DPEInfo.SpinLockIrq[DPE_IRQ_TYPE_INT_DPE_ST]),
@@ -3370,7 +3371,6 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						DPE_IRQ_TYPE_INT_DPE_ST]),
 					flags);
 
-				mutex_unlock(&gDpeDveDequeMutex);
 
 				if (copy_to_user(
 					(void *)dpe_DveReq.m_pDpeConfig,
@@ -3381,6 +3381,7 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					    "DPE_CMD_DVE_DEQUE_REQ copy_to_user frameconfig failed\n");
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gDpeDveDequeMutex);
 				if (copy_to_user((void *)Param,
 				    &dpe_DveReq, sizeof(struct DPE_DVERequest))
 				    != 0) {
@@ -3414,6 +3415,8 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					Ret = -EFAULT;
 					goto EXIT;
 				}
+				/* Also covers the shared enqueue struct */
+				mutex_lock(&gDpeWmfeMutex);
 				if (copy_from_user(
 				    g_WmfeEnqueReq_Struct.WmfeFrameConfig,
 				    (void *)dpe_WmfeReq.m_pWmfeConfig,
@@ -3422,11 +3425,10 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					LOG_INF(
 					    "copy WMFEConfig from request is fail!!\n");
 					Ret = -EFAULT;
+					mutex_unlock(&gDpeWmfeMutex);
 					goto EXIT;
 				}
 
-				/* Protect the Multi Process */
-				mutex_lock(&gDpeWmfeMutex);
 
 				spin_lock_irqsave(
 					&(DPEInfo.SpinLockIrq[
@@ -3585,7 +3587,6 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						DPE_IRQ_TYPE_INT_DPE_ST]),
 					flags);
 
-				mutex_unlock(&gDpeWmfeDequeMutex);
 
 				if (copy_to_user(
 					(void *)dpe_WmfeReq.m_pWmfeConfig,
@@ -3597,6 +3598,7 @@ static long DPE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					    "DPE_WMFE_DEQUE_REQ copy_to_user frameconfig failed\n");
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gDpeWmfeDequeMutex);
 				if (copy_to_user(
 					(void *)Param, &dpe_WmfeReq,
 					sizeof(struct DPE_WMFERequest)) != 0) {
@@ -4008,6 +4010,8 @@ static signed int DPE_open(struct inode *pInode, struct file *pFile)
 		    current->pid,
 		    current->tgid);
 		Ret = -ENOMEM;
+		spin_unlock(&(DPEInfo.SpinLockDPERef));
+		goto EXIT;
 	} else {
 		pUserInfo = (struct DPE_USER_INFO_STRUCT *) pFile->private_data;
 		pUserInfo->Pid = current->pid;

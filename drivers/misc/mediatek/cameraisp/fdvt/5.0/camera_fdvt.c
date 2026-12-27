@@ -2939,6 +2939,13 @@ static long FDVT_ioctl(struct file *pFile,
 if (copy_from_user(&enqueNum,
 	(void *)Param,
 	sizeof(int)) == 0) {
+	if (enqueNum < 0 || enqueNum >
+	    _SUPPORT_MAX_FDVT_FRAME_REQUEST_) {
+		log_err("FDVT enqueNum:%d is out of range\n",
+			enqueNum);
+		Ret = -EFAULT;
+		break;
+	}
 	if (FDVT_REQUEST_STATE_EMPTY ==
 		g_FDVT_ReqRing.FDVTReq_Struct
 		[g_FDVT_ReqRing.WriteIdx].State) {
@@ -2955,12 +2962,6 @@ if (copy_from_user(&enqueNum,
 		spin_unlock_irqrestore(&
 		(FDVTInfo.SpinLockIrq[FDVT_IRQ_TYPE_INT_FDVT_ST]),
 		flags);
-		if (enqueNum >
-			_SUPPORT_MAX_FDVT_FRAME_REQUEST_) {
-			log_err(
-			"FDVT Enque Num is bigger than enqueNum:%d\n",
-			enqueNum);
-		}
 		log_dbg("FDVT_ENQNUE_NUM:%d\n",
 		enqueNum);
 		} else {
@@ -3081,6 +3082,8 @@ if ((FDVT_REQUEST_STATE_EMPTY ==
 					Ret = -EFAULT;
 					goto EXIT;
 				}
+				/* Also covers the shared enqueue struct */
+				mutex_lock(&gFdvtMutex);
 				if (copy_from_user
 				    (g_FdvtEnqueReq_Struct.FdvtFrameConfig,
 				     (void *)fdvt_FdvtReq.m_pFdvtConfig,
@@ -3088,11 +3091,10 @@ if ((FDVT_REQUEST_STATE_EMPTY ==
 				     sizeof(FDVT_Config)) != 0) {
 					log_err("copy FDVTConfig from request is fail!!\n");
 					Ret = -EFAULT;
+					mutex_unlock(&gFdvtMutex);
 					goto EXIT;
 				}
 
-				/* Protect the Multi Process */
-				mutex_lock(&gFdvtMutex);
 
 				spin_lock_irqsave(&(FDVTInfo.SpinLockIrq
 						  [FDVT_IRQ_TYPE_INT_FDVT_ST]),
@@ -3107,6 +3109,8 @@ if (FDVT_REQUEST_STATE_EMPTY ==
 	[g_FDVT_ReqRing.WriteIdx].enqueReqNum =
 	fdvt_FdvtReq.m_ReqNum;
 
+	g_FDVT_ReqRing.FDVTReq_Struct[
+		g_FDVT_ReqRing.WriteIdx].FrameWRIdx = 0;
 	for (idx = 0;
 	     idx < fdvt_FdvtReq.m_ReqNum;
 	     idx++) {
@@ -3355,11 +3359,11 @@ spin_unlock_irqrestore(&
 		(FDVTInfo.SpinLockIrq[FDVT_IRQ_TYPE_INT_FDVT_ST]),
 		flags);
 
-				mutex_unlock(&gFdvtDequeMutex);
 
 				if (fdvt_FdvtReq.m_pFdvtConfig == NULL) {
 					log_err("NULL pointer:fdvt_FdvtReq.m_pFdvtConfig");
 					Ret = -EFAULT;
+					mutex_unlock(&gFdvtDequeMutex);
 					goto EXIT;
 				}
 
@@ -3371,6 +3375,7 @@ spin_unlock_irqrestore(&
 					"FDVT_DEQUE_REQ copy_to_user frameconfig failed\n");
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gFdvtDequeMutex);
 				if (copy_to_user
 				    ((void *)Param, &fdvt_FdvtReq,
 				    sizeof(FDVT_Request)) != 0) {
@@ -3657,6 +3662,8 @@ static signed int FDVT_open(struct inode *pInode, struct file *pFile)
 			current->pid,
 			current->tgid);
 		Ret = -ENOMEM;
+		spin_unlock(&(FDVTInfo.SpinLockFDVTRef));
+		goto EXIT;
 	} else {
 		pUserInfo =
 		    (struct FDVT_USER_INFO_STRUCT *) pFile->private_data;
@@ -3787,7 +3794,7 @@ EXIT:
 static signed int FDVT_mmap(struct file *pFile, struct vm_area_struct *pVma)
 {
 	long length = 0;
-	unsigned int pfn = 0x0;
+	unsigned long pfn = 0x0;
 
 	length = pVma->vm_end - pVma->vm_start;
 	/*  */
@@ -3795,14 +3802,14 @@ static signed int FDVT_mmap(struct file *pFile, struct vm_area_struct *pVma)
 	pfn = pVma->vm_pgoff << PAGE_SHIFT;
 
 	log_inf(
-	"[%s] mmap:vm_pgoff(0x%lx) pfn(0x%x) phy(0x%lx) vm_start(0x%lx) vm_end(0x%lx) length(0x%lx)",
+	"[%s] mmap:vm_pgoff(0x%lx) pfn(0x%lx) phy(0x%lx) vm_start(0x%lx) vm_end(0x%lx) length(0x%lx)",
 	__func__, pVma->vm_pgoff, pfn, pVma->vm_pgoff << PAGE_SHIFT,
 	pVma->vm_start, pVma->vm_end, length);
 
 	switch (pfn) {
 	case FDVT_BASE_HW:
 		if (length > FDVT_REG_RANGE) {
-			log_err("mmap range error :module:0x%x length(0x%lx),FDVT_REG_RANGE(0x%x)!",
+			log_err("mmap range error :module:0x%lx length(0x%lx),FDVT_REG_RANGE(0x%x)!",
 				pfn, length, FDVT_REG_RANGE);
 			return -EAGAIN;
 		}

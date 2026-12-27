@@ -2316,6 +2316,13 @@ static long MFB_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			/* enqueNum */
 			if (copy_from_user(&enqueNum,
 			    (void *)Param, sizeof(int)) == 0) {
+				if (enqueNum < 0 || enqueNum >
+				    _SUPPORT_MAX_MFB_FRAME_REQUEST_) {
+					log_err("MFB enqueNum:%d is out of range\n",
+						enqueNum);
+					Ret = -EFAULT;
+					break;
+				}
 				if (MFB_REQUEST_STATE_EMPTY ==
 				    g_MFB_ReqRing.MFBReq_Struct[
 				    g_MFB_ReqRing.WriteIdx].State) {
@@ -2335,12 +2342,6 @@ static long MFB_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						&(MFBInfo.SpinLockIrq[
 						    MFB_IRQ_TYPE_INT_MFB_ST]),
 						flags);
-					if (enqueNum >
-					    _SUPPORT_MAX_MFB_FRAME_REQUEST_) {
-						log_err(
-						    "MFB Enque Num is bigger than enqueNum:%d\n",
-						    enqueNum);
-					}
 					log_dbg("MFB_ENQNUE_NUM:%d\n",
 						enqueNum);
 				} else {
@@ -2474,6 +2475,8 @@ static long MFB_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					Ret = -EFAULT;
 					goto EXIT;
 				}
+				/* Also covers the shared enqueue struct */
+				mutex_lock(&gMfbMutex);
 				if (copy_from_user(
 				    g_MfbEnqueReq_Struct.MfbFrameConfig,
 				     (void *)mfb_MfbReq.m_pMfbConfig,
@@ -2481,11 +2484,10 @@ static long MFB_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				     != 0) {
 					log_err("copy MFBConfig from request is fail!!\n");
 					Ret = -EFAULT;
+					mutex_unlock(&gMfbMutex);
 					goto EXIT;
 				}
 
-				/* Protect the Multi Process */
-				mutex_lock(&gMfbMutex);
 
 				spin_lock_irqsave(
 					&(MFBInfo.SpinLockIrq[
@@ -2502,6 +2504,8 @@ static long MFB_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					g_MFB_ReqRing.WriteIdx].enqueReqNum =
 					mfb_MfbReq.m_ReqNum;
 
+					g_MFB_ReqRing.MFBReq_Struct[
+						g_MFB_ReqRing.WriteIdx].FrameWRIdx = 0;
 					for (idx = 0;
 					    idx < mfb_MfbReq.m_ReqNum; idx++) {
 						g_MFB_ReqRing
@@ -2791,11 +2795,11 @@ static long MFB_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						MFB_IRQ_TYPE_INT_MFB_ST]),
 					flags);
 
-				mutex_unlock(&gMfbDequeMutex);
 
 				if (mfb_MfbReq.m_pMfbConfig == NULL) {
 					log_err("NULL pointer:mfb_MfbReq.m_pMfbConfig");
 					Ret = -EFAULT;
+					mutex_unlock(&gMfbDequeMutex);
 					goto EXIT;
 				}
 
@@ -2807,6 +2811,7 @@ static long MFB_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					    "MFB_DEQUE_REQ copy_to_user frameconfig failed\n");
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gMfbDequeMutex);
 				if (copy_to_user((void *)Param,
 				    &mfb_MfbReq, sizeof(MFB_Request)) != 0) {
 					log_err("MFB_DEQUE_REQ copy_to_user failed\n");
@@ -3017,6 +3022,8 @@ static signed int MFB_open(struct inode *pInode, struct file *pFile)
 		 *   current->tgid);
 		 */
 		Ret = -ENOMEM;
+		spin_unlock(&(MFBInfo.SpinLockMFBRef));
+		goto EXIT;
 	} else {
 		pUserInfo = (struct MFB_USER_INFO_STRUCT *) pFile->private_data;
 		pUserInfo->Pid = current->pid;

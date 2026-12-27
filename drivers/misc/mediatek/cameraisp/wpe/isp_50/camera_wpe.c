@@ -3779,6 +3779,13 @@ static long WPE_ioctl(struct file *pFile,
 			/* enqueNum */
 			if (copy_from_user(&enqueNum,
 				(void *)Param, sizeof(int)) == 0) {
+				if (enqueNum < 0 || enqueNum >
+				    _SUPPORT_MAX_WPE_FRAME_REQUEST_) {
+					LOG_ERR("WPE enqueNum:%d is out of range\n",
+						enqueNum);
+					Ret = -EFAULT;
+					break;
+				}
 				if (WPE_REQUEST_STATE_EMPTY ==
 				    g_WPE_ReqRing.WPEReq_Struct[
 				    g_WPE_ReqRing.WriteIdx].State) {
@@ -3797,12 +3804,6 @@ static long WPE_ioctl(struct file *pFile,
 					spin_unlock_irqrestore(
 						&(WPEInfo.SpinLockIrq
 					[WPE_IRQ_TYPE_INT_WPE_ST]), flags);
-					if (enqueNum >
-					_SUPPORT_MAX_WPE_FRAME_REQUEST_) {
-						LOG_ERR(
-							"WPE Enque Num is bigger than enqueNum:%d\n",
-						     enqueNum);
-					}
 					LOG_DBG("WPE_ENQNUE_NUM:%d\n",
 						enqueNum);
 				} else {
@@ -3938,6 +3939,8 @@ static long WPE_ioctl(struct file *pFile,
 					Ret = -EFAULT;
 					goto EXIT;
 				}
+				/* Also covers the shared enqueue struct */
+				mutex_lock(&gWpeMutex);
 				if (copy_from_user
 				    (g_WpeEnqueReq_Struct.WpeFrameConfig,
 				     (void *)wpe_WpeReq.m_pWpeConfig,
@@ -3946,11 +3949,10 @@ static long WPE_ioctl(struct file *pFile,
 					LOG_ERR(
 						"copy WPEConfig from request is fail!!\n");
 					Ret = -EFAULT;
+					mutex_unlock(&gWpeMutex);
 					goto EXIT;
 				}
 
-				mutex_lock(&gWpeMutex);
-				/* Protect the Multi Process */
 
 				spin_lock_irqsave(
 				&(WPEInfo.SpinLockIrq[WPE_IRQ_TYPE_INT_WPE_ST]),
@@ -3965,6 +3967,8 @@ static long WPE_ioctl(struct file *pFile,
 						g_WPE_ReqRing.WriteIdx]
 					    .enqueReqNum = wpe_WpeReq.m_ReqNum;
 
+					g_WPE_ReqRing.WPEReq_Struct[
+						g_WPE_ReqRing.WriteIdx].FrameWRIdx = 0;
 					for (idx = 0;
 						idx < wpe_WpeReq.m_ReqNum;
 						idx++) {
@@ -4274,7 +4278,6 @@ static long WPE_ioctl(struct file *pFile,
 					&(WPEInfo.SpinLockIrq
 					[WPE_IRQ_TYPE_INT_WPE_ST]), flags);
 
-				mutex_unlock(&gWpeDequeMutex);
 
 				if (copy_to_user
 				    ((void *)wpe_WpeReq.m_pWpeConfig,
@@ -4286,6 +4289,7 @@ static long WPE_ioctl(struct file *pFile,
 						);
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gWpeDequeMutex);
 				if (copy_to_user
 				    ((void *)Param,
 				    &wpe_WpeReq,
@@ -4417,7 +4421,6 @@ static long WPE_ioctl(struct file *pFile,
 					&(WPEInfo.SpinLockIrq
 					[WPE_IRQ_TYPE_INT_WPE_ST]), flags);
 
-				mutex_unlock(&gWpeDequeMutex);
 
 				if (copy_to_user
 				    ((void *)wpe_WpeReq.m_pWpeConfig,
@@ -4429,6 +4432,7 @@ static long WPE_ioctl(struct file *pFile,
 						);
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gWpeDequeMutex);
 				if (copy_to_user
 				    ((void *)Param,
 				    &wpe_WpeReq,
@@ -4823,6 +4827,8 @@ static signed int WPE_open(struct inode *pInode, struct file *pFile)
 			current->pid,
 			current->tgid);
 		Ret = -ENOMEM;
+		spin_unlock(&(WPEInfo.SpinLockWPERef));
+		goto EXIT;
 	} else {
 		pUserInfo =
 			(struct WPE_USER_INFO_STRUCT *) pFile->private_data;
@@ -4974,14 +4980,14 @@ static signed int WPE_mmap(
 	struct file *pFile, struct vm_area_struct *pVma)
 {
 	unsigned long length = 0;
-	unsigned int pfn = 0x0;
+	unsigned long pfn = 0x0;
 
 	length = pVma->vm_end - pVma->vm_start;
 	/*  */
 	pVma->vm_page_prot = pgprot_noncached(pVma->vm_page_prot);
 	pfn = pVma->vm_pgoff << PAGE_SHIFT;
 
-	LOG_INF("mmap:pVma->vm_pgoff(0x%lx),pfn(0x%x),phy(0x%lx)\n",
+	LOG_INF("mmap:pVma->vm_pgoff(0x%lx),pfn(0x%lx),phy(0x%lx)\n",
 		pVma->vm_pgoff, pfn, pVma->vm_pgoff << PAGE_SHIFT);
 	LOG_INF(
 		"mmap:pVmapVma->vm_start(0x%lx),pVma->vm_end(0x%lx),length(0x%lx)\n",
@@ -4991,7 +4997,7 @@ static signed int WPE_mmap(
 	case WPE_BASE_HW:
 		if (length > WPE_REG_RANGE) {
 			LOG_ERR(
-				"mmap range error :module:0x%x length(0x%lx),WPE_REG_RANGE(0x%x)!",
+				"mmap range error :module:0x%lx length(0x%lx),WPE_REG_RANGE(0x%x)!",
 				pfn, length, WPE_REG_RANGE);
 			return -EAGAIN;
 		}

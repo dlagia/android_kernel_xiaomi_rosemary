@@ -625,7 +625,7 @@ int SV_SetPMQOS(
 {
 	int Ret = 0;
 
-	if ((module < ISP_IRQ_TYPE_INT_CAMSV_0_ST) &&
+	if ((module < ISP_IRQ_TYPE_INT_CAMSV_0_ST) ||
 		(module > ISP_IRQ_TYPE_INT_CAMSV_5_ST)) {
 		LOG_DBG("supported only to SV0 to SV5\n");
 		return 1;

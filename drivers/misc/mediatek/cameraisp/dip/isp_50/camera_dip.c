@@ -4047,6 +4047,8 @@ static signed int DIP_open(
 		LOG_ERR("kmalloc failed,(com,pid,tgid)=(%s,%d,%d)\n",
 		current->comm, current->pid, current->tgid);
 	Ret = -ENOMEM;
+		spin_unlock(&(IspInfo.SpinLockIspRef));
+		goto EXIT;
 	} else {
 		pUserInfo = (struct DIP_USER_INFO_STRUCT *)pFile->private_data;
 		pUserInfo->Pid = current->pid;
@@ -4403,7 +4405,7 @@ static signed int DIP_mmap(
 	struct file *pFile, struct vm_area_struct *pVma)
 {
 	unsigned long length = 0;
-	unsigned int pfn = 0x0;
+	unsigned long pfn = 0x0;
 
 	length = (pVma->vm_end - pVma->vm_start);
 
@@ -4415,7 +4417,7 @@ static signed int DIP_mmap(
 	case DIP_A_BASE_HW:
 		if (length > DIP_REG_RANGE) {
 			LOG_ERR("mmap range error\n");
-			LOG_ERR("mod(0x%x),len(0x%lx),dip_regsize(0x%x)\n",
+			LOG_ERR("mod(0x%lx),len(0x%lx),dip_regsize(0x%x)\n",
 			pfn, length, DIP_REG_RANGE);
 			return -EAGAIN;
 		}

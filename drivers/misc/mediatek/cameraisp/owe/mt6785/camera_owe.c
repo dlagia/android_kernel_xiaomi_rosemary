@@ -2325,6 +2325,8 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				goto EXIT;
 			}
 
+			/* Also covers the shared enqueue struct */
+			mutex_lock(&gOweOccMutex);
 			if (copy_from_user(g_OccEnqueReq_Struct.OccFrameConfig,
 				(void *)owe_OccReq.m_pOweConfig,
 				owe_OccReq.m_ReqNum * sizeof(
@@ -2333,10 +2335,10 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				LOG_ERR(
 					"copy OCCConfig from request is fail!!\n");
 				Ret = -EFAULT;
+				mutex_unlock(&gOweOccMutex);
 				goto EXIT;
 			}
 
-			mutex_lock(&gOweOccMutex);/* Protect the Multi Process*/
 
 			spin_lock_irqsave(
 				&(OWEInfo.SpinLockIrq[OWE_IRQ_TYPE_INT_OWE_ST]),
@@ -2384,11 +2386,11 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						OWE_IRQ_TYPE_INT_OWE_ST]),
 					flags);
 
-				mutex_unlock(&gOweOccDequeMutex);
 
 				if (owe_OccReq.m_pOweConfig == NULL) {
 					LOG_ERR("NULL OCC user Config\n");
 					Ret = -EFAULT;
+					mutex_unlock(&gOweOccDequeMutex);
 					goto EXIT;
 				}
 
@@ -2401,6 +2403,7 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						"OWE_CMD_OCC_DEQUE_REQ copy_to_user frameconfig failed\n");
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gOweOccDequeMutex);
 				if (copy_to_user((void *)Param, &owe_OccReq,
 					sizeof(struct OWE_OCCRequest)) != 0) {
 					LOG_ERR(
@@ -2436,6 +2439,8 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				goto EXIT;
 			}
 
+			/* Also covers the shared enqueue struct */
+			mutex_lock(&gOweWmfeMutex);
 			if (copy_from_user(
 				g_WmfeEnqueReq_Struct.WmfeFrameConfig,
 				(void *)owe_WmfeReq.m_pWmfeConfig,
@@ -2444,11 +2449,10 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				LOG_ERR(
 					"copy WMFEConfig from request is fail!!\n");
 				Ret = -EFAULT;
+				mutex_unlock(&gOweWmfeMutex);
 				goto EXIT;
 			}
 
-			/* Protect the Multi Process */
-			mutex_lock(&gOweWmfeMutex);
 
 			spin_lock_irqsave(
 				&(OWEInfo.SpinLockIrq[OWE_IRQ_TYPE_INT_OWE_ST]),
@@ -2505,11 +2509,11 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						OWE_IRQ_TYPE_INT_OWE_ST]),
 					flags);
 
-				mutex_unlock(&gOweWmfeDequeMutex);
 
 				if (owe_WmfeReq.m_pWmfeConfig == NULL) {
 					LOG_ERR("NULL WMFE user Config\n");
 					Ret = -EFAULT;
+					mutex_unlock(&gOweWmfeDequeMutex);
 					goto EXIT;
 				}
 
@@ -2522,6 +2526,7 @@ static long OWE_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 						"OWE_WMFE_DEQUE_REQ copy_to_user frameconfig failed\n");
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gOweWmfeDequeMutex);
 				if (copy_to_user(
 					(void *)Param, &owe_WmfeReq,
 					sizeof(struct OWE_WMFERequest)) != 0) {
@@ -2929,6 +2934,8 @@ static signed int OWE_open(struct inode *pInode, struct file *pFile)
 			current->pid,
 			current->tgid);
 		Ret = -ENOMEM;
+		spin_unlock(&(OWEInfo.SpinLockOWERef));
+		goto EXIT;
 	} else {
 		pUserInfo = (struct OWE_USER_INFO_STRUCT *) pFile->private_data;
 		pUserInfo->Pid = current->pid;
@@ -3087,7 +3094,7 @@ EXIT:
 static signed int OWE_mmap(struct file *pFile, struct vm_area_struct *pVma)
 {
 	unsigned long length = 0;
-	unsigned int pfn = 0x0;
+	unsigned long pfn = 0x0;
 
 	length = pVma->vm_end - pVma->vm_start;
 	pVma->vm_page_prot = pgprot_noncached(pVma->vm_page_prot);
@@ -3095,7 +3102,7 @@ static signed int OWE_mmap(struct file *pFile, struct vm_area_struct *pVma)
 
 
 	LOG_INF("mmap: pVma->vm_pgoff(0x%lx)", pVma->vm_pgoff);
-	LOG_INF("mmap: pfn(0x%x),phy(0x%lx)", pfn,
+	LOG_INF("mmap: pfn(0x%lx),phy(0x%lx)", pfn,
 		pVma->vm_pgoff << PAGE_SHIFT);
 	LOG_INF("pVmapVma->vm_start(0x%lx)", pVma->vm_start);
 	LOG_INF("pVma->vm_end(0x%lx),length(0x%lx)", pVma->vm_end, length);
@@ -3104,7 +3111,7 @@ static signed int OWE_mmap(struct file *pFile, struct vm_area_struct *pVma)
 	case OWE_BASE_HW:
 		if (length > OWE_REG_RANGE) {
 			LOG_ERR(
-				"mmap range error :module:0x%x length(0x%lx),OWE_REG_RANGE(0x%x)!",
+				"mmap range error :module:0x%lx length(0x%lx),OWE_REG_RANGE(0x%x)!",
 				pfn, length, OWE_REG_RANGE);
 			return -EAGAIN;
 		}

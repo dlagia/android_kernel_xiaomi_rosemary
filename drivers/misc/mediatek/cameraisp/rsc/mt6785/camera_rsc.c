@@ -1896,6 +1896,13 @@ static long RSC_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 			/* enqueNum */
 			if (copy_from_user(&enqueNum, (void *)Param,
 							sizeof(int)) == 0) {
+				if (enqueNum < 0 || enqueNum >
+				    _SUPPORT_MAX_RSC_FRAME_REQUEST_) {
+					LOG_ERR("RSC enqueNum:%d is out of range\n",
+						enqueNum);
+					Ret = -EFAULT;
+					break;
+				}
 				if (RSC_REQUEST_STATE_EMPTY ==
 				    g_RSC_ReqRing.RSCReq_Struct[
 							g_RSC_ReqRing.WriteIdx].
@@ -1914,12 +1921,6 @@ static long RSC_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					spin_unlock_irqrestore(
 					&(RSCInfo.SpinLockIrq[
 					RSC_IRQ_TYPE_INT_RSC_ST]), flags);
-					if (enqueNum >
-					_SUPPORT_MAX_RSC_FRAME_REQUEST_) {
-						LOG_ERR(
-						"RSC Enque Num is bigger than enqueNum:%d\n",
-						     enqueNum);
-					}
 					LOG_DBG(
 					"RSC_ENQNUE_NUM:%d\n", enqueNum);
 				} else {
@@ -2037,6 +2038,8 @@ static long RSC_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					Ret = -EFAULT;
 					goto EXIT;
 				}
+				/* Also covers the shared enqueue struct */
+				mutex_lock(&gRscMutex);
 				if (copy_from_user
 				    (g_RscEnqueReq_Struct.RscFrameConfig,
 				     (void *)rsc_RscReq.m_pRscConfig,
@@ -2045,10 +2048,10 @@ static long RSC_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					LOG_ERR(
 					"copy RSCConfig from request fail!!\n");
 					Ret = -EFAULT;
+					mutex_unlock(&gRscMutex);
 					goto EXIT;
 				}
 
-				mutex_lock(&gRscMutex);
 
 				spin_lock_irqsave(
 				&(RSCInfo.SpinLockIrq[RSC_IRQ_TYPE_INT_RSC_ST]),
@@ -2217,10 +2220,10 @@ static long RSC_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 				&(RSCInfo.SpinLockIrq[RSC_IRQ_TYPE_INT_RSC_ST]),
 						       flags);
 
-				mutex_unlock(&gRscDequeMutex);
 				if (rsc_RscReq.m_pRscConfig == NULL) {
 					LOG_ERR("NULL ptr:RscReq.m_pRscConfig");
 					Ret = -EFAULT;
+					mutex_unlock(&gRscDequeMutex);
 					goto EXIT;
 				}
 				if (copy_to_user
@@ -2232,6 +2235,7 @@ static long RSC_ioctl(struct file *pFile, unsigned int Cmd, unsigned long Param)
 					    ("RSC_DEQUE_REQ frmcfg failed\n");
 					Ret = -EFAULT;
 				}
+				mutex_unlock(&gRscDequeMutex);
 				if (copy_to_user
 				    ((void *)Param, &rsc_RscReq,
 					sizeof(struct RSC_Request)) != 0) {
@@ -2518,6 +2522,8 @@ static signed int RSC_open(struct inode *pInode, struct file *pFile)
 								current->comm,
 						current->pid, current->tgid);
 		Ret = -ENOMEM;
+		spin_unlock(&(RSCInfo.SpinLockRSCRef));
+		goto EXIT;
 	} else {
 		pUserInfo = (struct RSC_USER_INFO_STRUCT *) pFile->private_data;
 		pUserInfo->Pid = current->pid;
@@ -2653,21 +2659,21 @@ EXIT:
 static signed int RSC_mmap(struct file *pFile, struct vm_area_struct *pVma)
 {
 	unsigned long length = 0;
-	unsigned int pfn = 0x0;
+	unsigned long pfn = 0x0;
 
 	length = pVma->vm_end - pVma->vm_start;
 	pVma->vm_page_prot = pgprot_noncached(pVma->vm_page_prot);
 	pfn = pVma->vm_pgoff << PAGE_SHIFT;
 
 	LOG_INF(
-		"mmap:vm_pgoff(0x%lx) pfn(0x%x) phy(0x%lx) vm_start(0x%lx) vm_end(0x%lx) length(0x%lx)",
+		"mmap:vm_pgoff(0x%lx) pfn(0x%lx) phy(0x%lx) vm_start(0x%lx) vm_end(0x%lx) length(0x%lx)",
 		pVma->vm_pgoff, pfn, pVma->vm_pgoff << PAGE_SHIFT,
 			pVma->vm_start, pVma->vm_end, length);
 
 	switch (pfn) {
 	case RSC_BASE_HW:
 		if (length > RSC_REG_RANGE) {
-			LOG_ERR("mmap err:mod:0x%x len(0x%lx),REG_RANGE(0x%x)!",
+			LOG_ERR("mmap err:mod:0x%lx len(0x%lx),REG_RANGE(0x%x)!",
 				pfn, length, RSC_REG_RANGE);
 			return -EAGAIN;
 		}
