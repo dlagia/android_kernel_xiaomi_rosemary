@@ -1207,9 +1207,9 @@ int ccu_load_segments(const struct firmware *fw, enum CCU_BIN_TYPE type)
 			break;
 		}
 
-		if (offset + filesz > fw->size) {
-			LOG_ERR("truncated fw: need 0x%x avail 0x%zx\n",
-				offset + filesz, fw->size);
+		if ((u64)offset + filesz > fw->size) {
+			LOG_ERR("truncated fw: need 0x%llx avail 0x%zx\n",
+				(u64)offset + filesz, fw->size);
 			ret = -EINVAL;
 			break;
 		}
@@ -1248,16 +1248,16 @@ void *ccu_da_to_va(u64 da, uint32_t len)
 	struct CcuMemInfo *bin_mem = ccu_get_binary_memory();
 
 	if (bin_mem == NULL) {
-		LOG_ERR("failed lookup da(%x), bin_mem NULL", da);
+		LOG_ERR("failed lookup da(0x%llx), bin_mem NULL", da);
 		return NULL;
 	}
 	if (da < CCU_CACHE_BASE) {
 		offset = da;
 		if ((len & 0x3) || (da & 0x3)) {
-			LOG_ERR("[%s] align violation: da(0x%x) size(0x%x)\n",
+			LOG_ERR("[%s] align violation: da(0x%llx) size(0x%x)\n",
 				__func__, da, len);
 			return NULL;
-		} else if ((offset >= 0) && ((offset + len) < CCU_PMEM_SIZE)) {
+		} else if ((offset >= 0) && (((u64)offset + len) < CCU_PMEM_SIZE)) {
 			LOG_DBG("da(0x%lx) to va(0x%lx)",
 				da, pmem_base + offset);
 			return (uint32_t *)(pmem_base + offset);
@@ -1265,10 +1265,10 @@ void *ccu_da_to_va(u64 da, uint32_t len)
 	} else if (da >= CCU_CORE_DMEM_BASE) {
 		offset = da - CCU_CORE_DMEM_BASE;
 		if ((len & 0x3) || (da & 0x3)) {
-			LOG_ERR("[%s] align violation: da(0x%x) size(0x%x)\n",
+			LOG_ERR("[%s] align violation: da(0x%llx) size(0x%x)\n",
 				__func__, da, len);
 			return NULL;
-		} else if ((offset >= 0) && ((offset + len) < CCU_DMEM_SIZE)) {
+		} else if ((offset >= 0) && (((u64)offset + len) < CCU_DMEM_SIZE)) {
 			LOG_DBG("da(0x%lx) to va(0x%lx)",
 				da, dmem_base + offset);
 			return (uint32_t *)(dmem_base + offset);
@@ -1276,14 +1276,15 @@ void *ccu_da_to_va(u64 da, uint32_t len)
 	} else {
 		offset = da - CCU_CACHE_BASE;
 		if ((offset >= 0) &&
-		((offset + len) < bin_mem->size)) {
+		(((u64)offset + len) < bin_mem->size)) {
 			LOG_DBG("da(0x%lx) to va(0x%lx)",
 				da, bin_mem->va + offset);
 			return (uint32_t *)(bin_mem->va + offset);
 		}
 	}
 
-	LOG_ERR("failed lookup da(%x) len(%x) to va, offset(%x)", da, offset);
+	LOG_ERR("failed lookup da(0x%llx) len(0x%x) to va, offset(0x%x)",
+		da, len, offset);
 	return NULL;
 }
 
