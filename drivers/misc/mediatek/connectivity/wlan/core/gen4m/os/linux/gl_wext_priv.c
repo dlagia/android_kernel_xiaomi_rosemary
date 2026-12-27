@@ -6284,7 +6284,7 @@ static int32_t priv_driver_get_txpower_info(IN struct net_device *prNetDev,
 
 	DBGLOG(REQ, INFO, "string = %s\n", this_char);
 
-	u4ParamNum = sscanf(this_char, "%d:%d", &ucParam, &ucBandIdx);
+	u4ParamNum = sscanf(this_char, "%hhd:%hhd", &ucParam, &ucBandIdx);
 	if (u4ParamNum < 0)
 		return -1;
 	DBGLOG(REQ, INFO, "ParamNum=%d,Param=%d,Band=%d\n",
@@ -6361,7 +6361,7 @@ static int32_t priv_driver_txpower_man_set(IN struct net_device *prNetDev,
 
 	DBGLOG(REQ, INFO, "string = %s\n", this_char);
 
-	u4ParamNum = sscanf(this_char, "%d:%d:%d:%d", &ucPhyMode, &ucTxRate,
+	u4ParamNum = sscanf(this_char, "%hhd:%hhd:%hhd:%hhd", &ucPhyMode, &ucTxRate,
 		&ucBw, &iTargetPwr);
 
 	if (u4ParamNum < 0) {
@@ -8200,7 +8200,7 @@ static int priv_driver_sniffer(IN struct net_device *prNetDev,
 	kalMemZero(&rSniffer,
 		sizeof(struct PARAM_CUSTOM_ICS_SNIFFER_INFO_STRUCT));
 	i4Recv = sscanf(this_char,
-		"%d-%d-%d-%d-%x-%d-%d-%d-%d-%d",
+		"%hhd-%hhd-%hhd-%hhd-%hhx-%hhd-%hhd-%hhd-%hhd-%hhd",
 		&(rSniffer.ucModule),
 		&(rSniffer.ucAction),
 		&(rSniffer.ucFilter),

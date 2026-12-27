@@ -3007,6 +3007,7 @@ rlmDomainBuildCmdByDefaultTable(struct CMD_SET_COUNTRY_CHANNEL_POWER_LIMIT
 
 		if (prPwrLimitSubBand->aucPwrLimitSubBand[i] > MAX_TX_POWER) {
 			DBGLOG(RLM, WARN, "SubBand[%d] Pwr(%d) > Max (%d)",
+				i,
 				prPwrLimitSubBand->aucPwrLimitSubBand[i],
 				MAX_TX_POWER);
 			cLmtBand = MAX_TX_POWER;
@@ -5587,7 +5588,8 @@ skipLabel:
 			pcContTmp = txPwrGetString(&pcContCur2, "-");
 			if (!pcContTmp) {
 				DBGLOG(RLM, ERROR,
-					"parse channel range error: %s\n");
+					"parse channel range error: %s\n",
+					pcContOld);
 				goto clearLabel;
 			}
 			if (pcContCur2 == NULL) { /* case: normal channel */

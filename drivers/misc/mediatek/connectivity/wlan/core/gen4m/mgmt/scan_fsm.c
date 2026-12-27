@@ -1114,7 +1114,7 @@ scnFsmGenerateScanDoneMsg(IN struct ADAPTER *prAdapter,
 		prScanDoneMsg->rMsgHdr.eMsgId = MID_SCN_RLM_SCAN_DONE;
 		break;
 	default:
-		log_dbg(SCN, ERROR, "Unexpected Network Type: %d\n");
+		log_dbg(SCN, ERROR, "Unexpected msg id: %d\n", eMsgId);
 		cnmMemFree(prAdapter, prScanDoneMsg);
 		return;
 	}

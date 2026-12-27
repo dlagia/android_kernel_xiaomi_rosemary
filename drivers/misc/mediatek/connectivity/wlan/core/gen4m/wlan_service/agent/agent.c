@@ -5317,13 +5317,13 @@ s_int32 mt_agent_hqa_cmd_string_parser(
 
 				if (parasize == SERV_MAC_ADDR_LEN) {
 					ret = sscanf(apc_argv[j],
-					"%x:%x:%x:%x:%x:%x",
-					(unsigned int *)&tmp_mac[0],
-					(unsigned int *)&tmp_mac[1],
-					(unsigned int *)&tmp_mac[2],
-					(unsigned int *)&tmp_mac[3],
-					(unsigned int *)&tmp_mac[4],
-					(unsigned int *)&tmp_mac[5]);
+					"%hhx:%hhx:%hhx:%hhx:%hhx:%hhx",
+					(u_char *)&tmp_mac[0],
+					(u_char *)&tmp_mac[1],
+					(u_char *)&tmp_mac[2],
+					(u_char *)&tmp_mac[3],
+					(u_char *)&tmp_mac[4],
+					(u_char *)&tmp_mac[5]);
 
 					if (ret)
 					set_param_and_shift_buf(FALSE, parasize,
@@ -5568,7 +5568,7 @@ s_int32 mt_agent_set_bw(struct service_test *serv_test, u_char *arg)
 		value; value = agent_trtok(NULL, ":")) {
 		if (i == 2)
 			break;
-		kstrtol(value, 10, (long *)&param[i++]);
+		kstrtoint(value, 10, (int *)&param[i++]);
 	}
 
 	set_param_and_shift_buf(TRUE, sizeof(u_int32),
@@ -5662,7 +5662,7 @@ s_int32 mt_agent_set_channel(
 		if (i == 4)
 			break;
 
-		kstrtol(tok, 10, (long *)&input[i++]);
+		kstrtoint(tok, 10, (int *)&input[i++]);
 	}
 
 	/* For backward compatibility */
@@ -5744,7 +5744,7 @@ s_int32 mt_agent_set_ru_cli(struct service_test *serv_test, u_char *arg)
 				sizeof(struct test_ru_info)*MAX_MULTI_TX_STA);
 
 		for (i = 0, value = agent_trtok(arg, ":");
-			value;
+			value && i < MAX_MULTI_TX_STA;
 			value = agent_trtok((char *)NULL, ":"), i++) {
 			input_cnt = sscanf(value,
 					"%4x-%d-%d-%d-%d-%d-%d-%d-%d",

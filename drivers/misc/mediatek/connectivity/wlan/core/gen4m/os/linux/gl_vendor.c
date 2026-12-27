@@ -1411,8 +1411,8 @@ int mtk_cfg80211_vendor_llstats_get_info(struct wiphy *wiphy,
 
 		skb = cfg80211_vendor_cmd_alloc_reply_skb(wiphy, ptr - buf);
 		if (!skb) {
-			DBGLOG(REQ, WARN, "allocate skb %u bytes failed:%x",
-			       ptr - buf);
+			DBGLOG(REQ, WARN, "allocate skb %u bytes failed",
+			       (uint32_t)(ptr - buf));
 			rStatus = -ENOMEM;
 			break;
 		}
