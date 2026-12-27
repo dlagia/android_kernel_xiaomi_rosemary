@@ -496,8 +496,10 @@ uint32_t mscsSend(IN struct ADAPTER *prAdapter,
 	prMscsDesc = kalMemAlloc(
 			sizeof(struct IE_MSCS_DESC) + prTclas->ucLength + 2,
 			VIR_MEM_TYPE);
-	if (!prMscsDesc)
+	if (!prMscsDesc) {
+		cnmMgtPktFree(prAdapter, prMsduInfo);
 		return WLAN_STATUS_RESOURCES;
+	}
 
 	prMscsDesc->ucId = ELEM_ID_RESERVED;
 	prMscsDesc->ucIdExt = ELEM_ID_EXT_MSCS_DESC;
@@ -520,6 +522,7 @@ uint32_t mscsSend(IN struct ADAPTER *prAdapter,
 			kalMemFree(prMscsDesc, VIR_MEM_TYPE,
 				sizeof(struct IE_MSCS_DESC)
 				+ prTclas->ucLength + 2);
+			cnmMgtPktFree(prAdapter, prMsduInfo);
 
 			return WLAN_STATUS_RESOURCES;
 		}
