@@ -319,7 +319,7 @@ int ccu_set_power(struct ccu_power_s *power)
 static int ccu_open(struct inode *inode, struct file *flip)
 {
 	int ret = 0, i;
-
+	struct CcuMemHandle handle = {0};
 	struct ccu_user_s *user = NULL;
 
 	mutex_lock(&g_ccu_device->dev_mutex);
@@ -351,6 +351,12 @@ static int ccu_open(struct inode *inode, struct file *flip)
 			ccu_ion_free_import_handle(
 				import_buffer_handle[i]);/*can't in spin_lock*/
 		}
+
+		/* they belong to the ion client destroyed below */
+		handle.meminfo.cached = 0;
+		ccu_deallocate_mem(&handle);
+		handle.meminfo.cached = 1;
+		ccu_deallocate_mem(&handle);
 
 		ccu_ion_uninit();
 	}
@@ -653,6 +659,13 @@ static long ccu_ioctl(struct file *flip, unsigned int cmd, unsigned long arg)
 
 		indata = kzalloc(CCU_IPC_IBUF_CAPACITY, GFP_KERNEL);
 		outdata = kzalloc(CCU_IPC_OBUF_CAPACITY, GFP_KERNEL);
+		if (!indata || !outdata) {
+			LOG_ERR("CCU_IOCTL_IPC_SEND_CMD alloc failed\n");
+			ret = -ENOMEM;
+			kfree(indata);
+			kfree(outdata);
+			break;
+		}
 		ret = copy_from_user(&msg,
 			(void *)arg, sizeof(struct ccu_control_info));
 		if (ret != 0) {
@@ -907,6 +920,13 @@ static long ccu_ioctl(struct file *flip, unsigned int cmd, unsigned long arg)
 
 		ret = copy_from_user(&bin_info,
 			(void *)arg, sizeof(struct ccu_bin_info_s));
+		if (ret != 0) {
+			LOG_ERR("CCU_IOCTL_LOAD_CCU_BIN copy_from_user failed: %d\n",
+				ret);
+			ret = -EFAULT;
+			break;
+		}
+		bin_info.name[CCU_BIN_NAME_MAX_LENGTH - 1] = '\0';
 		LOG_INF_MUST("load ccu bin %d name %s\n",
 			bin_info.type,
 			bin_info.name);

@@ -270,6 +270,11 @@ int ccu_get_i2c_dma_buf_addr(struct ccu_i2c_buf_mva_ioarg *ioarg)
 	int ret = 0;
 	void *va;
 
+	if (ioarg->sensor_idx >= IMGSENSOR_SENSOR_IDX_MAX_NUM) {
+		LOG_ERR("sensor_idx %u is invalid\n", ioarg->sensor_idx);
+		return -EINVAL;
+	}
+
 	mutex_lock(&ccu_i2c_mutex);
 	ret = i2c_query_dma_buffer_addr(ioarg->sensor_idx,
 		&va, &ioarg->va_h, &ioarg->va_l, &ioarg->i2c_id);

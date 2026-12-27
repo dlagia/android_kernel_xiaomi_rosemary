@@ -45,6 +45,8 @@ int ccu_ion_init(void)
 		LOG_INF_MUST(
 			"CCU ION_client create success: 0x%p\n",
 			_ccu_ion_client);
+		if (IS_ERR(_ccu_ion_client))
+			_ccu_ion_client = NULL;
 	}
 
 	m4u_client = m4u_create_client();
@@ -71,8 +73,9 @@ int ccu_ion_uninit(void)
 		_ccu_ion_client = NULL;
 	}
 
-	if (m4u_client)
+	if (!IS_ERR_OR_NULL(m4u_client))
 		m4u_destroy_client(m4u_client);
+	m4u_client = NULL;
 
 	ccu_unlock_ion_client_mutex();
 	return 0;
@@ -101,7 +104,7 @@ int ccu_deallocate_mva(uint32_t mva)
 int ccu_allocate_mva(uint32_t *mva, void *va, int buffer_size)
 {
 	int ret = 0;
-	struct sg_table *sg_table;
+	struct sg_table *sg_table = NULL;
 	unsigned int flag;
 
 	ret = ccu_config_m4u_port();
@@ -176,8 +179,9 @@ int ccu_allocate_mem(struct CcuMemHandle *memHandle, int size, bool cached)
 	memHandle->meminfo.cached = cached;
 	memHandle->meminfo.va = (char *)ion_map_kernel(_ccu_ion_client,
 		memHandle->ionHandleKd);
-	if (memHandle->meminfo.va == NULL) {
+	if (IS_ERR_OR_NULL(memHandle->meminfo.va)) {
 		LOG_ERR("fail to get buffer kernel virtual address");
+		ion_free(_ccu_ion_client, memHandle->ionHandleKd);
 		return -EINVAL;
 	}
 	LOG_DBG_MUST("memHandle->va(0x%lx)\n", memHandle->meminfo.va);
@@ -382,7 +386,7 @@ struct ion_handle *ccu_ion_import_handle(int fd)
 	LOG_INF_MUST(
 	"ccu_ion_import_fd : %d, %s : 0x%p\n",
 	fd, __func__, handle);
-	if (!(handle)) {
+	if (IS_ERR_OR_NULL(handle)) {
 		LOG_ERR("ccu mport ion handle failed!\n");
 		return NULL;
 	}
