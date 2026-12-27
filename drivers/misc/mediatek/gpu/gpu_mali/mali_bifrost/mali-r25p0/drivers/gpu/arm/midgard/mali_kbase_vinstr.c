@@ -687,12 +687,12 @@ static long kbasep_vinstr_hwcnt_reader_ioctl_get_buffer(
 	const size_t meta_size = sizeof(struct kbase_hwcnt_reader_metadata);
 	const size_t min_size = min(size, meta_size);
 
-	/* Metadata sanity check. */
-	WARN_ON(idx != meta->buffer_idx);
-
 	/* Check if there is any buffer available. */
 	if (unlikely(atomic_read(&cli->write_idx) == meta_idx))
 		return -EAGAIN;
+
+	/* Metadata sanity check, only valid once the buffer was written. */
+	WARN_ON(idx != meta->buffer_idx);
 
 	/* Check if previously taken buffer was put back. */
 	if (unlikely(atomic_read(&cli->read_idx) != meta_idx))
