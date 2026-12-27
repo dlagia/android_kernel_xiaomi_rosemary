@@ -383,7 +383,7 @@ static irqreturn_t jpeg_drv_enc_isr(int irq, void *dev_id)
 
 	if (irq == gJpegqDev.encIrqId) {
 		if (jpeg_isr_enc_lisr() == 0)
-			wake_up_interruptible(&enc_wait_queue);
+			wake_up(&enc_wait_queue);
 	}
 
 	return IRQ_HANDLED;
@@ -1580,16 +1580,15 @@ static int jpeg_enc_ioctl_locked(unsigned int cmd, unsigned long arg,
 
 		if (jpeg_isr_enc_lisr() < 0) {
 			mutex_unlock(&jpeg_enc_power_lock);
-			do {
-				ret = wait_event_interruptible_timeout(
+			/* a plain signal must not abort a running encode */
+			timeout_jiff = wait_event_killable_timeout(
 					 enc_wait_queue,
 					 _jpeg_enc_int_status,
 					 timeout_jiff);
-			if (ret > 0)
+			if (timeout_jiff > 0)
 				JPEG_MSG("[JPGDRV]Enc Wait done\n");
-			else if (ret == 0)
+			else if (timeout_jiff == 0)
 				JPEG_MSG("[JPGDRV]Enc Wait timeout\n");
-			} while (ret < 0);
 			mutex_lock(&jpeg_enc_power_lock);
 			/* closed or suspended while waiting */
 			if (!jpeg_drv_enc_owned(pStatus)) {
