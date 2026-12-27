@@ -244,7 +244,7 @@ int get_lock_rst_user_list(int md_id, char list_buff[], int size)
 		list_for_each_entry(user_ctlb,
 			&s_bc_ctl_tbl[0]->user_list, node) {
 			if (user_ctlb->has_request_rst_lock) {
-				cpy_size = snprintf(&list_buff[total_size],
+				cpy_size = scnprintf(&list_buff[total_size],
 				size - total_size,
 				"%s,", user_ctlb->user_name);
 				if (cpy_size > 0)
@@ -257,7 +257,7 @@ int get_lock_rst_user_list(int md_id, char list_buff[], int size)
 		list_for_each_entry(user_ctlb,
 			&s_bc_ctl_tbl[3]->user_list, node) {
 			if (user_ctlb->has_request_rst_lock) {
-				cpy_size = snprintf(&list_buff[total_size],
+				cpy_size = scnprintf(&list_buff[total_size],
 				size - total_size,
 				"%s,", user_ctlb->user_name);
 				if (cpy_size > 0)
@@ -406,6 +406,8 @@ static int cpy_compat_event_to_user(char __user *buf, size_t size,
 	} else {
 #endif
 		event_size = sizeof(struct md_status_event);
+		if (size < event_size)
+			return -EINVAL;
 		if (copy_to_user(buf, event, event_size))
 			return -EFAULT;
 		else

@@ -85,7 +85,7 @@ int ccci_log_write(const char *fmt, ...)
 
 	va_start(args, fmt);
 	write_len +=
-		vsnprintf(temp_log + write_len,
+		vscnprintf(temp_log + write_len,
 			CCCI_LOG_MAX_WRITE - write_len,
 			fmt, args);
 	va_end(args);
@@ -157,7 +157,7 @@ int ccci_log_write_raw(unsigned int set_flags, const char *fmt, ...)
 	}
 
 	va_start(args, fmt);
-	write_len += vsnprintf(temp_log + write_len,
+	write_len += vscnprintf(temp_log + write_len,
 					CCCI_LOG_MAX_WRITE - write_len,
 					fmt, args);
 	va_end(args);
@@ -516,7 +516,7 @@ int ccci_dump_write(int md_id, int buf_type,
 	}
 
 	va_start(args, fmt);
-	write_len += vsnprintf(temp_log + write_len,
+	write_len += vscnprintf(temp_log + write_len,
 					CCCI_LOG_MAX_WRITE - write_len,
 					fmt, args);
 	va_end(args);
@@ -635,10 +635,11 @@ static ssize_t ccci_dump_fops_read(struct file *file, char __user *buf,
 	size_t size, loff_t *ppos)
 {
 	unsigned int available, read_len;
+	unsigned int data_size, read_idx;
 	int ret;
 	int i;
 	int has_read = 0;
-	int left = size;
+	int left = min_t(size_t, size, INT_MAX);
 	int read_pos;
 	int has_closed;
 	int index;
@@ -722,9 +723,11 @@ static ssize_t ccci_dump_fops_read(struct file *file, char __user *buf,
 			/* One short read */
 			if ((ptr->attr & CCCI_DUMP_ATTR_RING) == 0) {
 				read_pos = user_info->read_idx[i][index];
-				available = ptr->write_pos - read_pos;
-				if (available == 0)
+				data_size = READ_ONCE(ptr->write_pos);
+				/* two readers on one fd can overshoot */
+				if (read_pos >= data_size)
 					continue;
+				available = data_size - read_pos;
 				read_len = left < available ? left : available;
 				if (read_len == 0)
 					goto _out;
@@ -742,18 +745,18 @@ static ssize_t ccci_dump_fops_read(struct file *file, char __user *buf,
 					"[ccci0/util]dump copy to ser fail%d\n",
 						ret);
 			} else { /* ring buffer read */
-				if (ptr->data_size > ptr->buf_size) {
-					read_pos = ptr->write_pos
-						+ user_info->read_idx[i][index];
+				data_size = READ_ONCE(ptr->data_size);
+				read_idx = READ_ONCE(
+					user_info->read_idx[i][index]);
+				if (read_idx >= data_size)
+					continue;
+				if (data_size > ptr->buf_size) {
+					read_pos = ptr->write_pos + read_idx;
 					read_pos &= ptr->buf_size - 1;
 				} else {
-					read_pos =
-						user_info->read_idx[i][index];
+					read_pos = read_idx;
 				}
-				available = ptr->data_size
-					- user_info->read_idx[i][index];
-				if (available == 0)
-					continue;
+				available = data_size - read_idx;
 				read_len = left < available ? left : available;
 				if (read_len == 0)
 					goto _out;
@@ -1175,7 +1178,7 @@ int ccci_event_log(const char *fmt, ...)
 			current->comm);
 
 	va_start(args, fmt);
-	write_len += vsnprintf(temp_log
+	write_len += vscnprintf(temp_log
 					+ write_len,
 					CCCI_LOG_MAX_WRITE - write_len,
 					fmt, args);
@@ -1227,9 +1230,11 @@ int ccci_event_log_cpy(char buf[], int size)
 		ccci_event_buffer.buf_size;
 		rd_pose = ccci_event_buffer.write_pos;
 		first_half = ccci_event_buffer.buf_size - rd_pose;
+		if (first_half > cpy_size)
+			first_half = cpy_size;
 		memcpy(buf, ccci_event_buffer.buffer + rd_pose, first_half);
 		memcpy(&buf[first_half], ccci_event_buffer.buffer,
-			ccci_event_buffer.buf_size - first_half);
+			cpy_size - first_half);
 	} else {
 		/* here using DATA size */
 		cpy_size =
