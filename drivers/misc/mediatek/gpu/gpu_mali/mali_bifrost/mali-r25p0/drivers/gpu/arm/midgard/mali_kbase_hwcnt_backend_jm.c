@@ -639,7 +639,7 @@ static int kbasep_hwcnt_backend_jm_info_create(
 
 	info = kzalloc(sizeof(*info), GFP_KERNEL);
 	if (!info)
-		goto error;
+		return -ENOMEM;
 
 	info->kbdev = kbdev;
 

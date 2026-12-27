@@ -109,7 +109,7 @@ static int kbase_device_all_as_init(struct kbase_device *kbdev)
 	return 0;
 
 free_workqs:
-	for (; i > 0; i--)
+	while (i-- > 0)
 		kbase_device_as_term(kbdev, i);
 
 	return err;
