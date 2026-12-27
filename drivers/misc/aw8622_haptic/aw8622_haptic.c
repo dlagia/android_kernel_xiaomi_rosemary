@@ -362,7 +362,7 @@ static void aw8622_waveform_data_delay_work(struct work_struct *delay_work) {
 		  &haptic->wave_phy, GFP_KERNEL | GFP_DMA);
 	if (!haptic->wave_vir) {
 		pr_err("%s()  alloc memory fail\n", __func__);
-		ret = -ENOMEM;
+		return;
 	}
 	memset(haptic->wave_vir, 0, haptic->wave_max_len);
 	haptic->is_wavefrom_ready = true;
