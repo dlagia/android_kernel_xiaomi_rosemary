@@ -1249,8 +1249,8 @@ int mtk_p2p_cfg80211_scan(struct wiphy *wiphy,
 		for (u4Idx = 0; u4Idx < request->n_ssids; u4Idx++) {
 			COPY_SSID(prSsidStruct->aucSsid,
 				  prSsidStruct->ucSsidLen,
-				  request->ssids->ssid,
-				  request->ssids->ssid_len);
+				  prSsid->ssid,
+				  prSsid->ssid_len);
 
 			prSsidStruct++;
 			prSsid++;
