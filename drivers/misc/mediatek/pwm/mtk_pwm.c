@@ -1798,7 +1798,7 @@ static ssize_t pwm_debug_store(struct device *dev,
 	#else/* 4G address */
 		#define PWM_DMA_TYPE  unsigned int
 		/* dma_addr_t  phys; */
-		PWM_DMA_TYPE phys;
+		dma_addr_t phys;
 		PWM_DMA_TYPE *virt = NULL;
 		PWM_DMA_TYPE *membuff = NULL;
 	#endif

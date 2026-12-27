@@ -417,7 +417,8 @@ void m4u_test_ion(void)
 {
 	unsigned int *pSrc, *pDst;
 	unsigned long src_pa, dst_pa;
-	unsigned int size = 64 * 64 * 3, tmp_size;
+	unsigned int size = 64 * 64 * 3;
+	size_t tmp_size;
 	struct M4U_PORT_STRUCT port;
 	struct ion_mm_data mm_data;
 	struct ion_client *ion_client;
@@ -449,8 +450,8 @@ void m4u_test_ion(void)
 		ION_CMD_MULTIMEDIA, (unsigned long)&mm_data) < 0)
 		M4UMSG("ion_test_drv: Config buffer failed.\n");
 
-	ion_phys(ion_client, src_handle, &src_pa, (size_t *)&tmp_size);
-	ion_phys(ion_client, dst_handle, &dst_pa, (size_t *)&tmp_size);
+	ion_phys(ion_client, src_handle, &src_pa, &tmp_size);
+	ion_phys(ion_client, dst_handle, &dst_pa, &tmp_size);
 
 	M4UMSG("ion alloced: pSrc=0x%p, pDst=0x%p, src_pa=%lu, dst_pa=%lu\n",
 		pSrc, pDst, src_pa, dst_pa);
