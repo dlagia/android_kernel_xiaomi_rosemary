@@ -1775,8 +1775,8 @@ static int autok_pad_dly_sel(struct AUTOK_REF_INFO *pInfo)
 
 					/* rising edge sel */
 					if (pBdPrev->Bound_Start +
-						uBD_width / 2 -
-						cycle_cnt / 2 < 0) {
+						uBD_width / 2 <
+						cycle_cnt / 2) {
 						uDlySel_R = 0;
 						uMgLost_R =
 						    cycle_cnt / 2 -
