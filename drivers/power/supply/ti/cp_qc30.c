@@ -637,7 +637,7 @@ static int cp_check_sw_enabled(void)
 
 static int cp_tune_vbus_volt(bool up, int pulse)
 {
-	int ret;
+	int ret = 0;
 	struct power_supply *psy;
 	union power_supply_propval val = {0,};
 

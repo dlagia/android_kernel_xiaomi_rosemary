@@ -424,7 +424,7 @@ static void usb_phy_tuning(struct mtk_phy_instance *instance)
 			u2_vrt_ref = 6;
 			u2_term_ref = 6;
 			u2_enhance = 3;
-		} else if (is_lcmconnected == 0) {
+		} else {
 			u2_vrt_ref = 6;
 			u2_term_ref = 6;
 			u2_enhance = 1;

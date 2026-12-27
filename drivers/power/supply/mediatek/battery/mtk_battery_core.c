@@ -741,7 +741,7 @@ void fgauge_get_profile_id(void)
 
 int battery_get_bat_resistance_id(void)
 {
-	int auxadc_voltage;
+	int auxadc_voltage = 0;
 	int id_volt;
 
 	if (channel)

@@ -1376,7 +1376,7 @@ static int verify_get_property(struct power_supply *psy, enum power_supply_prope
 					union power_supply_propval *val)
 {
 	struct ds28e16_data *data = power_supply_get_drvdata(psy);
-	int ret;
+	int ret = 0;
 	unsigned int cycle_count;
 	unsigned char pagedata[16] = {0x00};
 	unsigned char buf[50];
