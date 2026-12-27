@@ -796,11 +796,10 @@ gc02m1bofilm_mipi_raw_read_otp_info(struct i2c_client *client,
 {
 	int ii = 0;
 	LOG_INF("swl addr %d,size %d", addr, size);
-	for (ii = 0; ii < OTP_DATA_NUMBER; ii++) {
-		data[ii] = otp_data[addr + ii];
-		LOG_INF("swl otp_info %x,data %x", data[ii],
-				otp_data[addr + ii]);
-	}
+	/* addr and size come from user space */
+	for (ii = 0; ii < OTP_DATA_NUMBER && ii < size; ii++)
+		data[ii] = addr < OTP_DATA_NUMBER - ii ?
+			otp_data[addr + ii] : 0;
 	return size;
 }
 

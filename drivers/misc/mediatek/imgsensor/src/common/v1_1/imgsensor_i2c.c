@@ -307,7 +307,6 @@ enum IMGSENSOR_RETURN imgsensor_i2c_init(
 	pi2c_cfg->pinst       = &gi2c.inst[device];
 	pi2c_cfg->pi2c_driver = &gi2c_driver[device];
 
-	mutex_init(&pi2c_cfg->i2c_mutex);
 #ifdef SENSOR_PARALLEISM
 	mutex_init(&i2c_resource_mutex);
 #endif

@@ -266,8 +266,12 @@ enum IMGSENSOR_RETURN imgsensor_hw_power(
 {
 	int ret = 0;
 	enum IMGSENSOR_SENSOR_IDX sensor_idx = psensor->inst.sensor_idx;
-	char *curr_sensor_name = psensor->inst.psensor_list->name;
+	char *curr_sensor_name;
 	char str_index[LENGTH_FOR_SNPRINTF];
+
+	if (psensor->inst.psensor_list == NULL)
+		return IMGSENSOR_RETURN_ERROR;
+	curr_sensor_name = psensor->inst.psensor_list->name;
 
 	PK_DBG("sensor_idx %d, power %d curr_sensor_name %s, enable list %s\n",
 		sensor_idx,

@@ -117,6 +117,7 @@ struct IMGSENSOR_SENSOR
 static void imgsensor_mutex_init(struct IMGSENSOR_SENSOR_INST *psensor_inst)
 {
 	mutex_init(&psensor_inst->sensor_mutex);
+	mutex_init(&psensor_inst->i2c_cfg.i2c_mutex);
 }
 
 static void imgsensor_mutex_lock(struct IMGSENSOR_SENSOR_INST *psensor_inst)
@@ -576,7 +577,6 @@ int imgsensor_set_driver(struct IMGSENSOR_SENSOR *psensor)
 	struct IMGSENSOR             *pimgsensor   = &gimgsensor;
 	struct IMGSENSOR_SENSOR_INST *psensor_inst = &psensor->inst;
 
-	imgsensor_mutex_init(psensor_inst);
 	imgsensor_i2c_init(&psensor_inst->i2c_cfg,
 	imgsensor_custom_config[
 	(unsigned int)psensor_inst->sensor_idx].i2c_dev);
@@ -700,6 +700,11 @@ static inline int adopt_CAMERA_HW_GetInfo2(void *pBuf)
 	psensor = imgsensor_sensor_get_inst(pSensorGetInfo->SensorId);
 	if (psensor == NULL) {
 		PK_DBG("[%s] NULL psensor.\n", __func__);
+		return -EFAULT;
+	}
+	/* no driver was set for this sensor yet */
+	if (psensor->inst.psensor_list == NULL) {
+		PK_DBG("[%s] no sensor driver.\n", __func__);
 		return -EFAULT;
 	}
 
@@ -1135,6 +1140,7 @@ static inline int adopt_CAMERA_HW_FeatureControl(void *pBuf)
 	case SENSOR_FEATURE_GET_SENSOR_PDAF_CAPACITY:
 	case SENSOR_FEATURE_GET_SENSOR_HDR_CAPACITY:
 	case SENSOR_FEATURE_GET_MIPI_PIXEL_RATE:
+	case SENSOR_FEATURE_GET_PIXEL_RATE:
 	case SENSOR_FEATURE_GET_AWB_REQ_BY_SCENARIO:
 		{
 			MUINT32 *pValue = NULL;
@@ -1726,15 +1732,14 @@ static inline int adopt_CAMERA_HW_FeatureControl(void *pBuf)
 					buf_sz, GAIN_TBL_SIZE);
 					return -EINVAL;
 				}
-				pGain_tbl = kmalloc(
-				sizeof(char) * buf_sz, GFP_KERNEL);
+				/* sensors copy their whole table, whatever buf_sz is */
+				pGain_tbl = kzalloc(GAIN_TBL_SIZE, GFP_KERNEL);
 				if (pGain_tbl == NULL) {
 					kfree(pFeaturePara);
 					PK_PR_ERR(
 						"ioctl allocate mem failed\n");
 					return -ENOMEM;
 				}
-				memset(pGain_tbl, 0x0, sizeof(char) * buf_sz);
 				if (pFeaturePara_64 != NULL) {
 					*(pFeaturePara_64 + 1)
 						= (uintptr_t) pGain_tbl;
@@ -1949,7 +1954,11 @@ static inline int adopt_CAMERA_HW_FeatureControl(void *pBuf)
 					(unsigned char *)pFeaturePara,
 					(unsigned int *)&FeatureParaLen);
 
-			kfree(pData);
+			if (pData != NULL) {
+				/* do not hand the kernel address to the user */
+				*(pFeaturePara_64 + 1) = (uintptr_t) usr_ptr;
+				kfree(pData);
+			}
 		}
 		break;
 #ifdef SENINF_N3D_SUPPORT
@@ -2325,11 +2334,21 @@ static void imgsensor_release_secure_flag(void)
 static int imgsensor_release(struct inode *a_pstInode, struct file *a_pstFile)
 {
 	struct IMGSENSOR *pimgsensor = &gimgsensor;
+	struct IMGSENSOR_SENSOR_INST *psensor_inst;
+	int i;
 
 	mutex_lock(&gimgsensor_open_mutex);
 
 	atomic_dec(&pimgsensor->imgsensor_open_cnt);
 	if (atomic_read(&pimgsensor->imgsensor_open_cnt) == 0) {
+		/* the thermal driver must not read a sensor without power */
+		for (i = IMGSENSOR_SENSOR_IDX_MIN_NUM;
+		     i < IMGSENSOR_SENSOR_IDX_MAX_NUM; i++) {
+			psensor_inst = &pimgsensor->sensor[i].inst;
+			imgsensor_mutex_lock(psensor_inst);
+			psensor_inst->state = IMGSENSOR_STATE_CLOSE;
+			imgsensor_mutex_unlock(psensor_inst);
+		}
 		imgsensor_hw_release_all(&pimgsensor->hw);
 
 #ifdef CONFIG_MTK_CAM_SECURE_I2C
@@ -2361,6 +2380,11 @@ static int imgsensor_probe(struct platform_device *pplatform_device)
 	struct IMGSENSOR *pimgsensor = &gimgsensor;
 	struct IMGSENSOR_HW *phw = &pimgsensor->hw;
 	struct device *pdevice;
+	int i;
+
+	for (i = IMGSENSOR_SENSOR_IDX_MIN_NUM;
+	     i < IMGSENSOR_SENSOR_IDX_MAX_NUM; i++)
+		imgsensor_mutex_init(&pimgsensor->sensor[i].inst);
 
 	/* Register char driver */
 	if (alloc_chrdev_region(&pimgsensor->dev_no, 0, 1,
@@ -2398,6 +2422,10 @@ static int imgsensor_probe(struct platform_device *pplatform_device)
 
 	pdevice = device_create(pimgsensor->pclass, NULL,
 			pimgsensor->dev_no, NULL, IMGSENSOR_DEV_NAME);
+	if (IS_ERR(pdevice)) {
+		PK_DBG("Unable to create device\n");
+		return PTR_ERR(pdevice);
+	}
 	pdevice->of_node =
 		of_find_compatible_node(NULL, NULL, "mediatek,imgsensor");
 	if (!pdevice->of_node) {

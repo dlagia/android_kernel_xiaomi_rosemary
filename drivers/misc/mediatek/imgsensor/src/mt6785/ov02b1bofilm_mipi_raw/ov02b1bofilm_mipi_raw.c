@@ -1276,8 +1276,10 @@ unsigned int ov02b1b_read_otp_info(struct i2c_client *client,
                  unsigned int addr, unsigned char *data, unsigned int size)
 {
         int ii = 0;
-        for (ii = 0; ii < OTP_DATA_NUMBER; ii++) {
-                data[ii] = otp_data[addr + ii];
+        /* addr and size come from user space */
+        for (ii = 0; ii < OTP_DATA_NUMBER && ii < size; ii++) {
+                data[ii] = addr < OTP_DATA_NUMBER - ii ?
+                        otp_data[addr + ii] : 0;
         }
         return size;
 }

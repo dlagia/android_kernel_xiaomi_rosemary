@@ -62,9 +62,11 @@ static enum IMGSENSOR_RETURN regulator_init(
 			preg->pregulator[idx][type] = regulator_get(
 					&pcommon->pplatform_device->dev,
 					str_regulator_name);
-			if (preg->pregulator[idx][type] == NULL)
+			if (IS_ERR_OR_NULL(preg->pregulator[idx][type])) {
 				PK_DBG("regulator[%d][%d]  %s fail!\n",
 						idx, type, str_regulator_name);
+				preg->pregulator[idx][type] = NULL;
+			}
 			atomic_set(&preg->enable_cnt[idx][type], 0);
 		}
 	}
@@ -183,7 +185,8 @@ static enum IMGSENSOR_RETURN regulator_dump(void *pinstance)
 		for (i = REGULATOR_TYPE_VCAMA;
 		i < REGULATOR_TYPE_MAX_NUM;
 		i++) {
-			if (regulator_is_enabled(preg->pregulator[j][i]) &&
+			if (preg->pregulator[j][i] &&
+				regulator_is_enabled(preg->pregulator[j][i]) &&
 				atomic_read(&preg->enable_cnt[j][i]) != 0)
 				PK_DBG("index= %d %s = %d\n",
 					j,

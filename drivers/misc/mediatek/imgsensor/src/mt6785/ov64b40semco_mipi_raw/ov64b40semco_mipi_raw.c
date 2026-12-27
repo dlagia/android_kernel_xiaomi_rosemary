@@ -2087,6 +2087,7 @@ static kal_uint32 feature_control(MSDK_SENSOR_FEATURE_ENUM feature_id,
 	case SENSOR_FEATURE_GET_AE_FRAME_MODE_FOR_LE:
 		memcpy(feature_return_para_32, &imgsensor.ae_frm_mode, sizeof(struct IMGSENSOR_AE_FRM_MODE));
 		LOG_INF("GET_AE_FRAME_MODE");
+		break;
 /* ITD: Add Long Exp By yuanhang.wang 200713 End */
 	case SENSOR_FEATURE_GET_PIXEL_RATE:
 		switch (*feature_data) {
