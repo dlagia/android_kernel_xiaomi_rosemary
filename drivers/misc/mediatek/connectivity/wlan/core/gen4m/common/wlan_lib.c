@@ -5360,6 +5360,11 @@ uint32_t wlanLoadManufactureData(IN struct ADAPTER
 		prCmdNvramSettings = (struct CMD_NVRAM_SETTING *)kalMemAlloc(
 				      sizeof(struct CMD_NVRAM_SETTING),
 				      VIR_MEM_TYPE);
+		if (prCmdNvramSettings == NULL) {
+			DBGLOG(INIT, ERROR,
+				"prCmdNvramSettings allocate fail\n");
+			return WLAN_STATUS_FAILURE;
+		}
 
 		kalMemCopy(&prCmdNvramSettings->rNvramSettings,
 			   &prRegInfo->prNvramSettings->u2Part1OwnVersion,
