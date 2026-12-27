@@ -4749,8 +4749,11 @@ UINT32 DSI_dcs_read_lcm_reg_v4(enum DISP_MODULE_ENUM module,
 		/* 10. process data*/
 		ret = process_packet(recv_data_offset, read_data,
 				&recv_data_cnt, buffer, buffer_size);
-		if (!ret)
+		if (!ret) {
+			cmdqBackupFreeSlot(hSlot);
+			cmdqRecDestroy(cmdq);
 			return ret;
+		}
 
 		/* 11. update buffer offset for next time reading */
 		recv_data_offset += recv_data_cnt;
@@ -5462,6 +5465,12 @@ long  lcm_mipi_reg_write(char *buf, unsigned long  count)
 		retval = -EINVAL;
 		goto exit;
 	}
+	/* read_buffer and para_list both hold 64 bytes */
+	if (packet_count > sizeof(lcm_mipi_read_write.lcm_setting_table.para_list)) {
+		lcm_mipi_read_write.read_enable = 0;
+		retval = -EINVAL;
+		goto exit;
+	}
 	input = input + 3;
 	memcpy(pbuf, input, 2);
 	pbuf[2] = '\0';
@@ -5481,7 +5490,8 @@ long  lcm_mipi_reg_write(char *buf, unsigned long  count)
 		goto exit;
 	} else {
 		lcm_mipi_read_write.lcm_setting_table.count = (unsigned char)packet_count;
-		memcpy(lcm_mipi_read_write.lcm_setting_table.para_list, "",64);
+		memset(lcm_mipi_read_write.lcm_setting_table.para_list, 0,
+			sizeof(lcm_mipi_read_write.lcm_setting_table.para_list));
 		if(count > 11)
 		{
 			data = kzalloc(count - 9, GFP_KERNEL);
@@ -5492,6 +5502,8 @@ long  lcm_mipi_reg_write(char *buf, unsigned long  count)
 		 	data[count-9-1] = '\0';
 			input = input + 3;
 			dlen = string_merge_into_buf(input,count -9,data);
+			dlen = min_t(int, dlen,
+				sizeof(lcm_mipi_read_write.lcm_setting_table.para_list));
 			memcpy(lcm_mipi_read_write.lcm_setting_table.para_list, data,dlen);
 		}/*
 		if(NULL != utils->dsi_set_cmdq_V22)
@@ -5500,20 +5512,14 @@ long  lcm_mipi_reg_write(char *buf, unsigned long  count)
 /***********************kxx add write*****************************/
 
 
-		lcm_adb_cmd.payload = vmalloc(packet_count * sizeof(unsigned char));
+		lcm_adb_cmd.payload = lcm_mipi_read_write.lcm_setting_table.para_list;
 		lcm_adb_cmd.vc = 0;
 		lcm_adb_cmd.dlen = packet_count;
 		lcm_adb_cmd.link_state = 1;
 		lcm_adb_cmd.dtype = lcm_mipi_read_write.lcm_setting_table.cmd;
 		//lcm_cmd.payload[0] = 0x07;
 		//lcm_cmd.payload[1] = 0xFF;
-		for(i=0;i<lcm_mipi_read_write.lcm_setting_table.count;i++)
-		{
-			lcm_adb_cmd.payload[i] = lcm_mipi_read_write.lcm_setting_table.para_list[i];
-		}
 		do_lcm_vdo_lp_write_without_lock(&lcm_adb_cmd,1);
-
-		vfree(lcm_adb_cmd.payload);
 
 /**********************kxx add write*********************************/
 	}
