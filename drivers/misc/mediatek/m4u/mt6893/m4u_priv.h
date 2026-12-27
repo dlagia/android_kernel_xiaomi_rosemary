@@ -191,7 +191,8 @@ typedef int (mva_buf_fn_sync_t)(struct m4u_client_t *client,
 void m4u_mvaGraph_init(void *priv_reserve, int domain_idx);
 void m4u_mvaGraph_dump_raw(void);
 void m4u_mvaGraph_dump(unsigned int domain_idx);
-void *mva_get_priv_ext(unsigned int domain_idx, unsigned int mva);
+int mva_get_range_ext(unsigned int domain_idx, unsigned int mva,
+		unsigned int *real_mva, unsigned int *real_size);
 int mva_foreach_priv(mva_buf_fn_t *fn, void *data, unsigned int domain_idx);
 int mva_foreach_priv_sync(mva_buf_fn_sync_t *fn,
 		unsigned int type, unsigned int domain_idx);

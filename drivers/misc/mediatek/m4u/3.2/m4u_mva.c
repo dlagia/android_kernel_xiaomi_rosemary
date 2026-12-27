@@ -367,9 +367,11 @@ void m4u_mvaGraph_dump(unsigned int domain_idx)
 		"[M4U_K] mva alloc dump done=========================<\n");
 }
 
-void *mva_get_priv_ext(unsigned int domain_idx, unsigned int mva)
+/* Copies under the graph lock: the info is freed once the graph drops it. */
+int mva_get_range_ext(unsigned int domain_idx, unsigned int mva,
+		unsigned int *real_mva, unsigned int *real_size)
 {
-	void *priv = NULL;
+	struct m4u_buf_info_t *info = NULL;
 	unsigned int index;
 	unsigned long irq_flags;
 	enum graph_lock_tpye lock_type;
@@ -382,7 +384,7 @@ void *mva_get_priv_ext(unsigned int domain_idx, unsigned int mva)
 	else {
 		M4UMSG("%s error: invalid m4u domain_idx(%d)!\n",
 				__func__, domain_idx);
-		return NULL;
+		return -1;
 	}
 	mva_graph_lock = get_mva_graph_lock(lock_type);
 
@@ -390,7 +392,7 @@ void *mva_get_priv_ext(unsigned int domain_idx, unsigned int mva)
 	if (index == 0 || index > MVA_MAX_BLOCK_NR) {
 		M4UMSG("mvaGraph index is 0. mva=0x%x, domain=%u\n",
 			mva, domain_idx);
-		return NULL;
+		return -1;
 	}
 
 	spin_lock_irqsave(mva_graph_lock, irq_flags);
@@ -400,10 +402,14 @@ void *mva_get_priv_ext(unsigned int domain_idx, unsigned int mva)
 		index--;
 
 	if (MVA_IS_BUSY(domain_idx, index))
-		priv = mvaInfoGraph[domain_idx][index];
+		info = mvaInfoGraph[domain_idx][index];
+	if (info) {
+		*real_mva = info->mva;
+		*real_size = info->size;
+	}
 
 	spin_unlock_irqrestore(mva_graph_lock, irq_flags);
-	return priv;
+	return info ? 0 : -1;
 }
 
 int mva_foreach_priv(mva_buf_fn_t *fn, void *data,

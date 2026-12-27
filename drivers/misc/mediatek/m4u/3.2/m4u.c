@@ -1157,13 +1157,10 @@ int __m4u_query_mva_info(unsigned int domain_idx,
 	unsigned int mva, unsigned int size,
 	unsigned int *real_mva, unsigned int *real_size)
 {
-	struct m4u_buf_info_t *pMvaInfo;
-
 	if ((!real_mva) || (!real_size))
 		return -1;
 
-	pMvaInfo = mva_get_priv_ext(domain_idx, mva);
-	if (!pMvaInfo) {
+	if (mva_get_range_ext(domain_idx, mva, real_mva, real_size)) {
 		M4UMSG(
 			"%s cannot find mva: mva=0x%x, size=0x%x, domain=%u\n",
 			__func__, mva, size, domain_idx);
@@ -1172,8 +1169,6 @@ int __m4u_query_mva_info(unsigned int domain_idx,
 
 		return -2;
 	}
-	*real_mva = pMvaInfo->mva;
-	*real_size = pMvaInfo->size;
 
 	return 0;
 }

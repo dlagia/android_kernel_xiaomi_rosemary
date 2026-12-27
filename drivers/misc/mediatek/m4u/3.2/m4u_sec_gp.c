@@ -145,6 +145,7 @@ static int m4u_sec_gp_deinit(struct m4u_sec_context *ctx)
 
 	TEEC_ReleaseSharedMemory(&gp_ctx->shared_mem);
 	TEEC_CloseSession(&gp_ctx->session);
+	M4U_SEC_SESSION = 0;
 	TEEC_FinalizeContext(&gp_ctx->ctx);
 
 	return 0;

@@ -102,17 +102,25 @@ TZ_RESULT _prepare_region(KREE_SHAREDMEM_PARAM *shm_param)
 
 TZ_RESULT _release_region(void)
 {
-	if (!shared_buf)
+	if (shared_buf) {
+		m4u_gz_ta_ctx.gz_m4u_msg = NULL;
 		free_pages((unsigned long)shared_buf, _shm_order);
+		shared_buf = NULL;
+	}
 	return TZ_RESULT_SUCCESS;
 }
 
 int m4u_gz_ha_init(struct m4u_gz_sec_context *ctx)
 {
 	TZ_RESULT ret;
+	TZ_RESULT unreg_ret = TZ_RESULT_SUCCESS;
 	struct m4u_sec_ty_context *ty_ctx = ctx->imp;
 
 	M4ULOG_HIGH("[MTEE]====> %s runs <====\n", __func__);
+
+	/* the session and the buffer are shared by every iommu_sec_id */
+	if (ty_ctx->init)
+		return 0;
 
 	/*prepare test shmem region */
 	ret = _prepare_region(&ty_ctx->shm_param);
@@ -158,17 +166,17 @@ int m4u_gz_ha_init(struct m4u_gz_sec_context *ctx)
 
 out_unreg_shmem:
 	/*unreg shared mem */
-	ret = _unreg_shmem(ty_ctx->mem_sn, ty_ctx->mem_hd);
+	unreg_ret = _unreg_shmem(ty_ctx->mem_sn, ty_ctx->mem_hd);
 
 out_create_mem_sn:
 	/*close session */
-	ret = KREE_CloseSession(ty_ctx->mem_sn);
-	if (ret != TZ_RESULT_SUCCESS)
+	if (KREE_CloseSession(ty_ctx->mem_sn) != TZ_RESULT_SUCCESS)
 		M4ULOG_HIGH("[MTEE]mem_sn close fail\n");
 
 out_free_buf:
-	/*free test shmem region */
-	_release_region();
+	/* keep the pages if the TEE may still have them mapped */
+	if (unreg_ret == TZ_RESULT_SUCCESS)
+		_release_region();
 
 out:
 	M4ULOG_HIGH("[MTEE]====> %s ends <====\n", __func__);
@@ -202,10 +210,17 @@ static int m4u_gz_ha_deinit(struct m4u_gz_sec_context *ctx)
 {
 	struct m4u_sec_ty_context *ty_ctx = ctx->imp;
 
+	TZ_RESULT unreg_ret;
+
+	if (!ty_ctx->init)
+		return 0;
+
 	KREE_CloseSession(ty_ctx->m4u_sn);
-	_unreg_shmem(ty_ctx->mem_sn, ty_ctx->mem_hd);
+	unreg_ret = _unreg_shmem(ty_ctx->mem_sn, ty_ctx->mem_hd);
 	KREE_CloseSession(ty_ctx->mem_sn);
-	_release_region();
+	/* keep the pages if the TEE may still have them mapped */
+	if (unreg_ret == TZ_RESULT_SUCCESS)
+		_release_region();
 	ty_ctx->init = 0;
 
 	return 0;
