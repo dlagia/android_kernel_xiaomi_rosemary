@@ -175,10 +175,18 @@ unsigned int jpeg_drv_enc_set_src_image(
 	 unsigned int totalEncDU)
 {
 	unsigned int ret = 1;
+	unsigned int max_du;
 
 	ret &= jpeg_drv_enc_set_img_size(width, height);
 
 	ret &= jpeg_drv_enc_set_encFormat(yuv_format);
+
+	/* More blocks than the image has would read past the source buffer. */
+	if (yuv_format == YUYV || yuv_format == YVYU)
+		max_du = DIV_ROUND_UP(width, 16) * DIV_ROUND_UP(height, 8) * 4;
+	else
+		max_du = DIV_ROUND_UP(width, 16) * DIV_ROUND_UP(height, 16) * 6;
+	totalEncDU = min(totalEncDU, max_du);
 
 	ret &= jpeg_drv_enc_set_blk_num(totalEncDU);
 
