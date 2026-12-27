@@ -744,9 +744,7 @@ int disp_input_free_dirty_roi(struct disp_frame_cfg_t *cfg)
 	for (i = 0; i < cfg->input_layer_num; i++) {
 		if (i >= _get_max_layer(cfg->session_id))
 			break;
-		if (!cfg->input_cfg[i].layer_enable ||
-			!cfg->input_cfg[i].dirty_roi_num)
-			continue;
+		/* the layer may have been disabled after the ROI was copied */
 		if (cfg->input_cfg[i].dirty_roi_addr != NULL) {
 			kfree(cfg->input_cfg[i].dirty_roi_addr);
 			cfg->input_cfg[i].dirty_roi_addr = NULL;
