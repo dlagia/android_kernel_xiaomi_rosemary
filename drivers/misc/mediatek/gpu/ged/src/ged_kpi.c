@@ -2230,6 +2230,7 @@ GED_ERROR ged_kpi_dequeue_buffer_ts(int pid, u64 ullWdnd, int i32FrameID,
 	if (!psMonitor) {
 		pr_info("[GED_KPI]: GED_ERROR_OOM in %s\n",
 			__func__);
+		dma_fence_put(psSyncFence);
 		return GED_ERROR_OOM;
 	}
 
@@ -2272,8 +2273,10 @@ GED_ERROR ged_kpi_queue_buffer_ts(int pid, u64 ullWdnd, int i32FrameID,
 	ret = ged_kpi_time1(pid, ullWdnd, i32FrameID, QedBuffer_length,
 		(void *)psSyncFence);
 
-	if (ret != GED_OK)
+	if (ret != GED_OK) {
+		dma_fence_put(psSyncFence);
 		return ret;
+	}
 
 	psMonitor =
 	(struct GED_KPI_GPU_TS *)ged_alloc(sizeof(struct GED_KPI_GPU_TS));
@@ -2281,6 +2284,7 @@ GED_ERROR ged_kpi_queue_buffer_ts(int pid, u64 ullWdnd, int i32FrameID,
 	if (!psMonitor) {
 		pr_info("[GED_KPI]: GED_ERROR_OOM in %s\n",
 			__func__);
+		dma_fence_put(psSyncFence);
 		return GED_ERROR_OOM;
 	}
 

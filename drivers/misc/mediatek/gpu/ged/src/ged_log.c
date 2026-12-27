@@ -813,7 +813,8 @@ int ged_log_buf_get_early(const char *pszName,
 			GED_LOG_BUF_NAME_LENGTH, "%s", pszName);
 		if (cx < 0 || cx >= GED_LOG_BUF_NAME_LENGTH) {
 			ged_free(psGEDLogListen, sizeof(struct GED_LOG_LISTEN));
-			return GED_ERROR_INVALID_PARAMS;
+			err = GED_ERROR_INVALID_PARAMS;
+			goto exit_unlock;
 		}
 
 		INIT_LIST_HEAD(&psGEDLogListen->sList);
