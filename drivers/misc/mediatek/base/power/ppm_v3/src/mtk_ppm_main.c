@@ -1048,7 +1048,7 @@ static int ppm_main_pdrv_remove(struct platform_device *pdev)
 static int __init ppm_main_init(void)
 {
 	int ret = 0;
-	struct device_node *cn, *map, *c, *d;
+	struct device_node *cn, *map = NULL, *c = NULL, *d = NULL;
 	int max, min;
 	char name[10];
 	int i = 0;
@@ -1131,6 +1131,8 @@ static int __init ppm_main_init(void)
 
 		of_node_put(d);
 		of_node_put(c);
+		d = NULL;
+		c = NULL;
 
 		ppm_main_info.cluster_info[i].doe_max = max;
 		ppm_main_info.cluster_info[i].doe_min = min;
@@ -1141,6 +1143,7 @@ static int __init ppm_main_init(void)
 	} while (i < NR_PPM_CLUSTERS);
 
 	of_node_put(map);
+	of_node_put(cn);
 
 	ppm_info("DoE: %d\n", ppm_main_info.is_doe_enabled);
 	i = 0;

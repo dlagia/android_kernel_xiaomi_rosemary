@@ -286,6 +286,8 @@ int perfmgr_common_userlimit_cpu_freq(unsigned int cluster_num, struct ppm_limit
 		arch_get_cluster_cpus(cpus_mask, i);
 		policy[i] = cpufreq_cpu_get(
 			cpumask_first(cpus_mask));
+		if (!policy[i])
+			continue;
 
 		if (final_freq[i].min == -1)
 			policy[i]->user_policy.min =

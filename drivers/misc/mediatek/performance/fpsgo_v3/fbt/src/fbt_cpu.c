@@ -1701,7 +1701,7 @@ static void fbt_do_sjerk(struct work_struct *work)
 	struct render_info *thr;
 	unsigned int blc_wt = 0U, last_blc = 0U;
 	struct ppm_limit_data *pld;
-	int do_jerk;
+	int do_jerk = FPSGO_JERK_DISAPPEAR;
 
 	jerk = container_of(work, struct fbt_sjerk, work);
 
