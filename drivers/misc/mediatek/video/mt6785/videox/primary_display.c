@@ -8918,7 +8918,7 @@ int primary_display_setlcm_cmd(unsigned int *lcm_cmd, unsigned int *lcm_count,
 	}
 
 	_primary_path_unlock(__func__);
-	_primary_path_switch_dst_lock();
+	_primary_path_switch_dst_unlock();
 
 	mmprofile_log_ex(ddp_mmp_get_events()->primary_set_cmd,
 			 MMPROFILE_FLAG_END, 0, 0);
@@ -8995,6 +8995,7 @@ int primary_display_mipi_clk_change(unsigned int clk_value)
 
 	if (!primary_display_is_video_mode()) {
 		DISPCHECK("clk change CMD Mode return\n");
+		_primary_path_unlock(__func__);
 		return 0;
 	}
 
@@ -11092,7 +11093,7 @@ int primary_display_set_panel_param(unsigned int param)
 	}
 	_primary_path_unlock(__func__);
 #ifdef DISP_SWITCH_DST_MODE
-	_primary_path_switch_dst_lock();
+	_primary_path_switch_dst_unlock();
 #endif
 	mmprofile_log_ex(ddp_mmp_get_events()->dsi_wrlcm, MMPROFILE_FLAG_END, 0, 0);
 

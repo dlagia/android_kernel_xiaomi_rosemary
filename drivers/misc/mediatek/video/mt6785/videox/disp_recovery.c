@@ -424,6 +424,7 @@ int do_lcm_vdo_lp_read(struct dsi_cmd_desc *cmd_tab, unsigned int count)
 	if (ret) {
 		DISP_PR_INFO("%s:%d, create cmdq handle fail!ret=%d\n",
 			__func__, __LINE__, ret);
+		primary_display_manual_unlock();
 		return -1;
 	}
 	/*cmdqBackupAllocateSlot(&read_Slot, count);*/
@@ -623,6 +624,7 @@ int do_lcm_vdo_lp_write(struct dsi_cmd_desc *write_table,
 	if (ret) {
 		DISP_PR_INFO("%s:%d, create cmdq handle fail!ret=%d\n",
 			__func__, __LINE__, ret);
+		primary_display_manual_unlock();
 		return -1;
 	}
 
