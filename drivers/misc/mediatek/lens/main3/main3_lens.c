@@ -108,6 +108,8 @@ static struct stAF_DrvList *g_pstAF_CurDrv;
 static spinlock_t g_AF_SpinLock;
 
 static int g_s4AF_Opened;
+/* a new open must wait until the last release has cut the power */
+static DEFINE_MUTEX(af_open_mutex);
 
 static struct i2c_client *g_pstAF_I2Cclient;
 
@@ -198,6 +200,8 @@ static void AFRegulatorCtrl(int Stage)
 				#endif
 
 				LOG_INF("[Init] regulator_get %p\n", regVCAMAF);
+				if (IS_ERR(regVCAMAF))
+					regVCAMAF = NULL;
 
 				lens_device->of_node = kd_node;
 			}
@@ -488,8 +492,11 @@ static int AF_Open(struct inode *a_pstInode, struct file *a_pstFile)
 {
 	LOG_INF("Start\n");
 
+	mutex_lock(&af_open_mutex);
+
 	if (g_s4AF_Opened) {
 		LOG_INF("The device is opened\n");
+		mutex_unlock(&af_open_mutex);
 		return -EBUSY;
 	}
 
@@ -520,6 +527,8 @@ static int AF_Open(struct inode *a_pstInode, struct file *a_pstFile)
 
 	LOG_INF("End\n");
 
+	mutex_unlock(&af_open_mutex);
+
 	return 0;
 }
 
@@ -531,6 +540,8 @@ static int AF_Open(struct inode *a_pstInode, struct file *a_pstFile)
 static int AF_Release(struct inode *a_pstInode, struct file *a_pstFile)
 {
 	LOG_INF("Start\n");
+
+	mutex_lock(&af_open_mutex);
 
 	if (g_pstAF_CurDrv) {
 		g_pstAF_CurDrv->pAF_Release(a_pstInode, a_pstFile);
@@ -560,6 +571,8 @@ static int AF_Release(struct inode *a_pstInode, struct file *a_pstFile)
 	/* ------------------------- */
 
 	LOG_INF("End\n");
+
+	mutex_unlock(&af_open_mutex);
 
 	return 0;
 }
