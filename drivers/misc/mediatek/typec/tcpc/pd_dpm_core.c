@@ -196,7 +196,7 @@ void pd_dpm_inform_cable_id(struct pd_port *pd_port, bool src_startup)
 
 	if (payload) {
 		memcpy(pd_port->pe_data.cable_vdos, payload,
-			pd_get_msg_data_size(pd_port));
+			sizeof(uint32_t) * pd_get_msg_vdm_data_count(pd_port));
 
 		DPM_DBG("InformCable, 0x%02x, 0x%02x, 0x%02x, 0x%02x\n",
 				payload[0], payload[1], payload[2], payload[3]);

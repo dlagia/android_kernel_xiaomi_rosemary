@@ -2109,6 +2109,8 @@ static int mt6360_get_message(struct tcpc_device *tcpc, u32 *payload,
 	/* TCPC 1.0 ==> no need to subtract the size of msg_head */
 	if (ret >= 0 && cnt > 3) {
 		cnt -= 3; /* MSG_HDR */
+		/* the byte count comes from the port partner */
+		cnt = min_t(u8, cnt, sizeof(u32) * PD_DATA_OBJ_SIZE);
 		ret = mt6360_i2c_block_read(tcpc, TCPC_V10_REG_RX_DATA, cnt,
 					    (u8 *)payload);
 	}
