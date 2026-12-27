@@ -70,7 +70,7 @@ static int ant_parse_dt(struct device *dev, struct ant_check_info *pdata)
 
 	pdata->irq_gpio = of_get_named_gpio_flags(np, "ant_check_gpio",
 				0, &pdata->irq_gpio_flags);
-	if (pdata->irq_gpio < 0)
+	if ((int)pdata->irq_gpio < 0)
 		return pdata->irq_gpio;
 
 	pr_info("Macle irq_gpio=%d\n", pdata->irq_gpio);
