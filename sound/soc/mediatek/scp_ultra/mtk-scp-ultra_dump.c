@@ -104,36 +104,45 @@ struct pcm_dump_t {
 	char decode_pcm[FRAME_BUF_SIZE];
 };
 
+/* the work routines look at dump_queue under the same lock */
+static void ultra_free_dump_queue(void)
+{
+	struct dump_queue_t *queue;
+	unsigned long flags;
+
+	spin_lock_irqsave(&dump_queue_lock, flags);
+	queue = dump_queue;
+	dump_queue = NULL;
+	spin_unlock_irqrestore(&dump_queue_lock, flags);
+	kfree(queue);
+}
+
 int ultra_start_engine_thread(void)
 {
-	int ret = 0;
-
-	/* only enable when debug pcm dump on */
-	aud_wake_lock(&wakelock_ultra_dump_lock);
+	struct task_struct *task;
 
 	pr_debug("%s(),b_enable_stread  0546= %d", __func__, b_enable_stread);
 	if (true == b_enable_stread)
 		return 0;
-	if (dump_queue == NULL) {
-		dump_queue = kmalloc(sizeof(struct dump_queue_t), GFP_KERNEL);
-		if (dump_queue != NULL)
-			memset_io(dump_queue, 0, sizeof(struct dump_queue_t));
+
+	dump_queue = kzalloc(sizeof(struct dump_queue_t), GFP_KERNEL);
+	if (dump_queue == NULL)
+		return -ENOMEM;
+
+	task = kthread_create(ultra_dump_kthread, NULL, "ultra_dump_kthread");
+	if (IS_ERR(task)) {
+		pr_notice("can not create ultra_dump_task kthread\n");
+		ultra_free_dump_queue();
+		return PTR_ERR(task);
 	}
 
-	if (!ultra_dump_task) {
-		ultra_dump_task = kthread_create(ultra_dump_kthread,
-				NULL,
-				"ultra_dump_kthread");
-		if (IS_ERR(ultra_dump_task)) {
-			pr_notice("can not create ultra_dump_task kthread\n");
-			ret = -1;
-		}
-
-		b_enable_stread = true;
-		ultra_open_dump_file();
-		wake_up_process(ultra_dump_task);
-	}
-	return ret;
+	/* only enable when debug pcm dump on */
+	aud_wake_lock(&wakelock_ultra_dump_lock);
+	ultra_dump_task = task;
+	b_enable_stread = true;
+	ultra_open_dump_file();
+	wake_up_process(ultra_dump_task);
+	return 0;
 }
 
 void ultra_stop_engine_thread(void)
@@ -142,15 +151,11 @@ void ultra_stop_engine_thread(void)
 	if (b_enable_stread == false)
 		return;
 
+	/* the thread only exits here, so the task is still valid */
+	kthread_stop(ultra_dump_task);
+	ultra_dump_task = NULL;
 	b_enable_stread = false;
-
-	if (ultra_dump_task) {
-		kthread_stop(ultra_dump_task);
-		ultra_dump_task = NULL;
-	}
-	pr_debug("dump_queue = %p\n", dump_queue);
-	kfree(dump_queue);
-	dump_queue = NULL;
+	ultra_free_dump_queue();
 	ultra_close_dump_file();
 	aud_wake_unlock(&wakelock_ultra_dump_lock);
 }
@@ -208,6 +213,8 @@ int ultra_open_dump_file(void)
 				__func__,
 				path_dataout_pcm,
 				PTR_ERR(fp_pcm_out));
+		filp_close(fp_pcm_in, NULL);
+		fp_pcm_in = NULL;
 		return PTR_ERR(fp_pcm_out);
 	}
 	b_enable_dump = true;
@@ -244,11 +251,12 @@ static void ultra_dump_in_data_routine(struct work_struct *ws)
 	dump_work = container_of(ws, struct dump_work_t, work);
 	rw_idx = dump_work->rw_idx;
 	data_size = dump_work->data_size;
+	spin_lock_irqsave(&dump_queue_lock, flags);
 	if (dump_queue == NULL) {
+		spin_unlock_irqrestore(&dump_queue_lock, flags);
 		pr_info("%s dump_queue == null return\n", __func__);
 		return;
 	}
-	spin_lock_irqsave(&dump_queue_lock, flags);
 	dump_queue->dump_package[dump_queue->idx_w].dump_data_type =
 			DUMP_PCM_IN;
 	dump_queue->dump_package[dump_queue->idx_w].rw_idx = rw_idx;
@@ -270,11 +278,12 @@ static void ultra_dump_out_data_routine(struct work_struct *ws)
 		dump_work = container_of(ws, struct dump_work_t, work);
 		rw_idx = dump_work->rw_idx;
 		data_size = dump_work->data_size;
+		spin_lock_irqsave(&dump_queue_lock, flags);
 		if (dump_queue == NULL) {
+			spin_unlock_irqrestore(&dump_queue_lock, flags);
 			pr_info("%s dump_queue == null return\n", __func__);
 			return;
 		}
-		spin_lock_irqsave(&dump_queue_lock, flags);
 		dump_queue->dump_package[dump_queue->idx_w].dump_data_type =
 				DUMP_PCM_OUT;
 		dump_queue->dump_package[dump_queue->idx_w].rw_idx = rw_idx;
@@ -296,10 +305,13 @@ void ultra_dump_message(void *msg_data)
 	 *  payload[1]: write data size
 	 *  payload[2]: dump buffer write pointer offset
 	 */
-	dump_idx = *temp_payload;
-
 	if (temp_payload == NULL) {
 		pr_info("%s err\n", __func__);
+		return;
+	}
+	dump_idx = *temp_payload;
+	if (dump_idx >= NUM_DUMP_DATA || !dump_workqueue[dump_idx]) {
+		pr_info("%s bad dump id %u\n", __func__, dump_idx);
 		return;
 	}
 	pr_debug("dump msg in this dys\n");
@@ -322,49 +334,43 @@ static int ultra_dump_kthread(void *data)
 	uint8_t current_idx = 0;
 	mm_segment_t old_fs;
 	struct pcm_dump_t *pcm_dump = NULL;
-	struct dump_package_t *dump_package = NULL;
+	struct dump_package_t package;
 	/* RTPM_PRIO_AUDIO_PLAYBACK */
 	struct sched_param param = {.sched_priority = 85};
 
 	sched_setscheduler(current, SCHED_RR, &param);
 
-	while (b_enable_stread && !kthread_should_stop()) {
+	while (!kthread_should_stop()) {
 		spin_lock_irqsave(&dump_queue_lock, flags);
-		if (dump_queue == NULL)
-			pr_info("dump queue is null");
-		if (dump_queue->idx_r != dump_queue->idx_w) {
-			current_idx = dump_queue->idx_r;
-			dump_queue->idx_r++;
+		if (dump_queue->idx_r == dump_queue->idx_w) {
 			spin_unlock_irqrestore(&dump_queue_lock, flags);
-		} else {
-			spin_unlock_irqrestore(&dump_queue_lock, flags);
-			ret = wait_event_interruptible(wq_dump_pcm,
+			wait_event_interruptible(wq_dump_pcm,
 				(dump_queue->idx_r != dump_queue->idx_w)
-				|| b_enable_stread == false);
-			if (ret == -ERESTARTSYS) {
-				ret = -EINTR;
-				break;
-			}
-			if (b_enable_stread == false) {
-				pr_info("b_enable_stread is false\n");
-				break;
-			}
-			current_idx = dump_queue->idx_r;
-			dump_queue->idx_r++;
+				|| kthread_should_stop());
+			continue;
+		}
+		current_idx = dump_queue->idx_r;
+		dump_queue->idx_r++;
+		package = dump_queue->dump_package[current_idx];
+		spin_unlock_irqrestore(&dump_queue_lock, flags);
+
+		/* offset and size come from the SCP */
+		if (!ultra_dump_mem.start_virt ||
+		    package.rw_idx > ultra_dump_mem.size ||
+		    package.data_size > ultra_dump_mem.size - package.rw_idx) {
+			pr_info("bad dump range 0x%x+0x%x\n",
+				package.rw_idx, package.data_size);
+			continue;
 		}
 
-		dump_package = &dump_queue->dump_package[current_idx];
-
-		if (dump_package == NULL)
-			pr_info("dump_package == null");
-		switch (dump_package->dump_data_type) {
+		switch (package.dump_data_type) {
 			case DUMP_PCM_IN: {
 				pr_info("DUMP_PCM_IN");
-				size = dump_package->data_size;
+				size = package.data_size;
 				writedata = size;
 				pcm_dump = (struct pcm_dump_t *)
 						(ultra_dump_mem.start_virt +
-						dump_package->rw_idx);
+						package.rw_idx);
 				if (fp_pcm_in == NULL ||
 						(char __user *)
 						pcm_dump->decode_pcm == NULL) {
@@ -392,11 +398,11 @@ static int ultra_dump_kthread(void *data)
 			}
 			case DUMP_PCM_OUT: {
 				pr_info("DUMP_PCM_OUT");
-				size = dump_package->data_size;
+				size = package.data_size;
 				writedata = size;
 				pcm_dump = (struct pcm_dump_t *)
 						(ultra_dump_mem.start_virt +
-						dump_package->rw_idx);
+						package.rw_idx);
 				if (fp_pcm_out == NULL ||
 					(char __user *)
 					pcm_dump->decode_pcm == NULL) {
@@ -427,7 +433,7 @@ static int ultra_dump_kthread(void *data)
 					current_idx,
 					dump_queue->idx_r,
 					dump_queue->idx_w,
-					dump_package->dump_data_type);
+					package.dump_data_type);
 				break;
 			}
 		}
@@ -440,6 +446,7 @@ void audio_ipi_client_ultra_init(void)
 {
 	ultra_dump_mem.start_virt =
 		(char *)scp_get_reserve_mem_virt(ULTRA_MEM_ID);
+	ultra_dump_mem.size = scp_get_reserve_mem_size(ULTRA_MEM_ID);
 
 	pr_info("%s()", __func__);
 	if (ultra_dump_mem.start_virt == NULL) {
