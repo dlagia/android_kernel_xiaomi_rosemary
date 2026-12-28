@@ -535,10 +535,14 @@ int apu_power_count_enable(bool enable, int user)
 }
 EXPORT_SYMBOL(apu_power_count_enable);
 
+/* SSPM normally answers at once; give up after about one second */
+#define APU_BW_NORD_RETRY	2000
+
 int apu_shut_down(void)
 {
 	int ret = 0;
 	int bw_nord = 0;
+	int retry = APU_BW_NORD_RETRY;
 
 	mutex_lock(&apu_power_count_lock);
 	if (apu_power_count != 0) {
@@ -546,11 +550,13 @@ int apu_shut_down(void)
 		return 0;
 	}
 	qos_sram_write(APU_CLK, 0);
-	while (bw_nord == 0) {
+	while (bw_nord == 0 && retry-- > 0) {
 		bw_nord = qos_sram_read(APU_BW_NORD);
-		udelay(500);
+		usleep_range(500, 600);
 		LOG_DVFS("wait SSPM bw_nord");
 	}
+	if (bw_nord == 0)
+		LOG_ERR("SSPM bw_nord timeout, keep shutting down\n");
 	mutex_unlock(&apu_power_count_lock);
 	return ret;
 }

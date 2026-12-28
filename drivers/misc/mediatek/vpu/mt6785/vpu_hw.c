@@ -5225,7 +5225,7 @@ int vpu_hw_get_algo_info(int core_s, struct vpu_algo *algo)
 	ret = vpu_get_power(core, false);
 	if (ret) {
 		LOG_ERR("[vpu_%d]fail to get power!\n", core);
-		goto out;
+		goto out2;
 	}
 
 	lock_command(core, VPU_CMD_GET_ALGO);
@@ -5329,6 +5329,7 @@ int vpu_hw_get_algo_info(int core_s, struct vpu_algo *algo)
 
 out:
 	unlock_command(core);
+out2:
 	if (ret)
 		apu_get_power_info();
 	vpu_put_power(core, VPT_ENQUE_ON);
