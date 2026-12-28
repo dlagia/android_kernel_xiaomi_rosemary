@@ -560,25 +560,68 @@ int panel_disp_backlight_send_lock(unsigned int level)
 	return 0;
 }
 
+/*
+ * One do_lcm_vdo_lp_write_without_lock() call waits for one frame, so each
+ * sequence goes out as a single batch; one call per command froze the display
+ * path for 12 frames on every colour mode write.
+ */
+#define PANEL_CMD(reg, ...) { \
+	.dtype = (reg), \
+	.dlen = sizeof((char []){ __VA_ARGS__ }), \
+	.link_state = 1, \
+	.payload = (char []){ __VA_ARGS__ }, \
+}
+
+static struct dsi_cmd_desc crc_off_cmds[] = {
+	/* flat mode off */
+	PANEL_CMD(0xF0, 0x5A, 0x5A),
+	PANEL_CMD(0xB0, 0x01, 0xB8),
+	PANEL_CMD(0xB8, 0x09),
+	PANEL_CMD(0xF0, 0xA5, 0xA5),
+	/* CRC off */
+	PANEL_CMD(0xF0, 0x5A, 0x5A),
+	PANEL_CMD(0x80, 0x01),
+	PANEL_CMD(0xB1, 0x01),
+	PANEL_CMD(0xB0, 0x01, 0xB8),
+	PANEL_CMD(0xB0, 0x09),
+	PANEL_CMD(0xF0, 0xA5, 0xA5),
+};
+
+static struct dsi_cmd_desc crc_p3_cmds[] = {
+	/* flat mode off */
+	PANEL_CMD(0xF0, 0x5A, 0x5A),
+	PANEL_CMD(0xB0, 0x01, 0xB8),
+	PANEL_CMD(0xB8, 0x09),
+	PANEL_CMD(0xF0, 0xA5, 0xA5),
+	/* CRC P3 */
+	PANEL_CMD(0x80, 0x91),
+	PANEL_CMD(0xF0, 0x5A, 0x5A),
+	PANEL_CMD(0xB1, 0x00),
+	PANEL_CMD(0xB0, 0x16),
+	PANEL_CMD(0xB1, 0xD7, 0x00, 0x00, 0x0F, 0xC9, 0x02, 0x0A, 0x06, 0xC2, 0x1D, 0xF1,
+		  0xDC, 0xFC, 0x00, 0xE1, 0xEC, 0xDA, 0x03, 0xFF, 0xFF, 0xFF),
+	PANEL_CMD(0xB0, 0x01, 0xB8),
+	PANEL_CMD(0xB0, 0x09),
+	PANEL_CMD(0xF0, 0xA5, 0xA5),
+};
+
+static struct dsi_cmd_desc crc_srgb_cmds[] = {
+	PANEL_CMD(0xF0, 0x5A, 0x5A),
+	PANEL_CMD(0x80, 0x90),
+	PANEL_CMD(0xB1, 0x00),
+	PANEL_CMD(0xB0, 0x01),
+	PANEL_CMD(0xB1, 0xAD, 0x0F, 0x04, 0x3D, 0xBD, 0x14, 0x05, 0x08, 0xA8, 0x4B, 0xDA,
+		  0xD0, 0xCB, 0x1D, 0xCD, 0xE5, 0xD7, 0x1B, 0xFF, 0xF4, 0xE0),
+	PANEL_CMD(0xB0, 0x01, 0xB8),
+	PANEL_CMD(0xB8, 0x09),
+	PANEL_CMD(0xF0, 0xA5, 0xA5),
+};
+
 int panel_disp_param_send_lock(enum panel_type panel_type,unsigned int param, send_cmd p_func)
 {
 	struct dsi_cmd_desc dimming_hbm_off = { 0 };
 	struct dsi_cmd_desc dimming_hbm_on = { 0 };
 	struct dsi_cmd_desc hbm_on = { 0 };
-	struct dsi_cmd_desc level_key_enable_tb;
-	struct dsi_cmd_desc level_key_disable_tb;
-	struct dsi_cmd_desc crc_enable_tb;
-	struct dsi_cmd_desc crc_bypass_tb;
-	struct dsi_cmd_desc crc_srgb_offset_tb;
-	struct dsi_cmd_desc crc_p3_offset_tb;
-	struct dsi_cmd_desc crc_p3_tb;
-	struct dsi_cmd_desc crc_srgb_tb;
-	struct dsi_cmd_desc flat_gamma_tb;
-	struct dsi_cmd_desc flat_gamma_value_tb;
-	struct dsi_cmd_desc flat_mode_01;
-	struct dsi_cmd_desc flat_mode_02;
-	struct dsi_cmd_desc flat_mode_03;
-	struct dsi_cmd_desc flat_mode_04;
 	struct dsi_cmd_desc doze_brightness_set;
 	struct fb_drm_notify_data g_notify_data;
 
@@ -812,416 +855,16 @@ int panel_disp_param_send_lock(enum panel_type panel_type,unsigned int param, se
 	tmp = param & 0x00F00000;
 	switch (tmp) {
 	case DISPPARAM_CRC_OFF:
-		pr_info("flat mode off begin\n");
-
-		flat_mode_01.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_01.vc = 0;
-		flat_mode_01.dlen = 2;
-		flat_mode_01.link_state = 1;
-		flat_mode_01.dtype = 0xF0;
-		flat_mode_01.payload[0] = 0x5A;
-		flat_mode_01.payload[1] = 0x5A;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_01,1);
-
-		flat_mode_02.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_02.vc = 0;
-		flat_mode_02.dlen = 2;
-		flat_mode_02.link_state = 1;
-		flat_mode_02.dtype = 0xB0;
-		flat_mode_02.payload[0] = 0x01;
-		flat_mode_02.payload[1] = 0xB8;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_02,1);
-
-		flat_mode_03.payload = vmalloc(sizeof(unsigned char));
-		flat_mode_03.vc = 0;
-		flat_mode_03.dlen = 1;
-		flat_mode_03.link_state = 1;
-		flat_mode_03.dtype = 0xB8;
-		flat_mode_03.payload[0] = 0x09;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_03,1);
-
-		flat_mode_04.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_04.vc = 0;
-		flat_mode_04.dlen = 2;
-		flat_mode_04.link_state = 1;
-		flat_mode_04.dtype = 0xF0;
-		flat_mode_04.payload[0] = 0xA5;
-		flat_mode_04.payload[1] = 0xA5;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_04,1);
-
-		vfree(flat_mode_01.payload);
-		vfree(flat_mode_02.payload);
-		vfree(flat_mode_03.payload);
-		vfree(flat_mode_04.payload);
-		pr_info("flat mode off end\n");
-
 		pr_info("DISPPARAM_NORMALMODE1 CRC off\n");
-
-		/*level_key_enable_tb 0xf0 -> 0x5a 0x5a*/
-		level_key_enable_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		level_key_enable_tb.vc = 0;
-		level_key_enable_tb.dlen = 2;
-		level_key_enable_tb.link_state = 1;
-		level_key_enable_tb.dtype = 0xF0;
-		level_key_enable_tb.payload[0] = 0x5A;
-		level_key_enable_tb.payload[1] = 0x5A;
-		do_lcm_vdo_lp_write_without_lock(&level_key_enable_tb,1);
-
-		/*crc_enable_tb[] = {0x80, 0x01};*/
-		crc_enable_tb.payload = vmalloc(sizeof(unsigned char));
-		crc_enable_tb.vc = 0;
-		crc_enable_tb.dlen = 1;
-		crc_enable_tb.link_state = 1;
-		crc_enable_tb.dtype = 0x80;
-		crc_enable_tb.payload[0] = 0x01;
-		do_lcm_vdo_lp_write_without_lock(&crc_enable_tb,1);
-
-		/*crc_bypass_tb[] = {0xB1, 0x01};*/
-		crc_bypass_tb.payload = vmalloc(sizeof(unsigned char));
-		crc_bypass_tb.vc = 0;
-		crc_bypass_tb.dlen = 1;
-		crc_bypass_tb.link_state = 1;
-		crc_bypass_tb.dtype = 0xB1;
-		crc_bypass_tb.payload[0] = 0x01;
-		do_lcm_vdo_lp_write_without_lock(&crc_bypass_tb,1);
-
-		/*flat_gamma_tb[] = {0xB0, 0x01, 0xB8};*/
-		flat_gamma_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_gamma_tb.vc = 0;
-		flat_gamma_tb.dlen = 2;
-		flat_gamma_tb.link_state = 1;
-		flat_gamma_tb.dtype = 0xB0;
-		flat_gamma_tb.payload[0] = 0x01;
-		flat_gamma_tb.payload[1] = 0xB8;
-		do_lcm_vdo_lp_write_without_lock(&flat_gamma_tb,1);
-
-		/*flat_gamma_value_tb[] = {0xB8, 0x09};*/
-		flat_gamma_value_tb.payload = vmalloc(sizeof(unsigned char));
-		flat_gamma_value_tb.vc = 0;
-		flat_gamma_value_tb.dlen = 1;
-		flat_gamma_value_tb.link_state = 1;
-		flat_gamma_value_tb.dtype = 0xB0;
-		flat_gamma_value_tb.payload[0] = 0x09;
-		do_lcm_vdo_lp_write_without_lock(&flat_gamma_value_tb,1);
-
-		/*level_key_disable_tb[] = {0xF0, 0xA5, 0xA5};*/
-		level_key_disable_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		level_key_disable_tb.vc = 0;
-		level_key_disable_tb.dlen = 2;
-		level_key_disable_tb.link_state = 1;
-		level_key_disable_tb.dtype = 0xF0;
-		level_key_disable_tb.payload[0] = 0xA5;
-		level_key_disable_tb.payload[1] = 0xA5;
-		do_lcm_vdo_lp_write_without_lock(&level_key_disable_tb,1);
-
-		vfree(crc_enable_tb.payload);
-		vfree(level_key_enable_tb.payload);
-		vfree(crc_bypass_tb.payload);
-		vfree(flat_gamma_tb.payload);
-		vfree(flat_gamma_value_tb.payload);
-		vfree(level_key_disable_tb.payload);
+		do_lcm_vdo_lp_write_without_lock(crc_off_cmds, ARRAY_SIZE(crc_off_cmds));
 		break;
 	case DISPPARAM_P3:
-		pr_info("flat mode off begin\n");
-
-		flat_mode_01.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_01.vc = 0;
-		flat_mode_01.dlen = 2;
-		flat_mode_01.link_state = 1;
-		flat_mode_01.dtype = 0xF0;
-		flat_mode_01.payload[0] = 0x5A;
-		flat_mode_01.payload[1] = 0x5A;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_01,1);
-
-		flat_mode_02.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_02.vc = 0;
-		flat_mode_02.dlen = 2;
-		flat_mode_02.link_state = 1;
-		flat_mode_02.dtype = 0xB0;
-		flat_mode_02.payload[0] = 0x01;
-		flat_mode_02.payload[1] = 0xB8;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_02,1);
-
-		flat_mode_03.payload = vmalloc(sizeof(unsigned char));
-		flat_mode_03.vc = 0;
-		flat_mode_03.dlen = 1;
-		flat_mode_03.link_state = 1;
-		flat_mode_03.dtype = 0xB8;
-		flat_mode_03.payload[0] = 0x09;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_03,1);
-
-		flat_mode_04.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_04.vc = 0;
-		flat_mode_04.dlen = 2;
-		flat_mode_04.link_state = 1;
-		flat_mode_04.dtype = 0xF0;
-		flat_mode_04.payload[0] = 0xA5;
-		flat_mode_04.payload[1] = 0xA5;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_04,1);
-
-		vfree(flat_mode_01.payload);
-		vfree(flat_mode_02.payload);
-		vfree(flat_mode_03.payload);
-		vfree(flat_mode_04.payload);
-		pr_info("flat mode off end\n");
-
 		pr_info("DISPPARAM_P3 CRC p3\n");
-
-		crc_enable_tb.payload = vmalloc(sizeof(unsigned char));
-		crc_enable_tb.vc = 0;
-		crc_enable_tb.dlen = 1;
-		crc_enable_tb.link_state = 1;
-		crc_enable_tb.dtype = 0x80;
-		crc_enable_tb.payload[0] = 0x91;
-		do_lcm_vdo_lp_write_without_lock(&crc_enable_tb,1);
-
-		/*level_key_enable_tb 0xf0 -> 0x5a 0x5a*/
-		level_key_enable_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		level_key_enable_tb.vc = 0;
-		level_key_enable_tb.dlen = 2;
-		level_key_enable_tb.link_state = 1;
-		level_key_enable_tb.dtype = 0xF0;
-		level_key_enable_tb.payload[0] = 0x5A;
-		level_key_enable_tb.payload[1] = 0x5A;
-		do_lcm_vdo_lp_write_without_lock(&level_key_enable_tb,1);
-
-		/*crc_bypass_tb {0xB1, 0x00};*/
-		crc_bypass_tb.payload = vmalloc(sizeof(unsigned char));
-		crc_bypass_tb.vc = 0;
-		crc_bypass_tb.dlen = 1;
-		crc_bypass_tb.link_state = 1;
-		crc_bypass_tb.dtype = 0xB1;
-		crc_bypass_tb.payload[0] = 0x00;
-		do_lcm_vdo_lp_write_without_lock(&crc_bypass_tb,1);
-
-		/*crc_srgb_offset_tb[] = {0xB0, 0x01, 0xB1};*/
-		crc_p3_offset_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		crc_p3_offset_tb.vc = 0;
-		crc_p3_offset_tb.dlen = 1;
-		crc_p3_offset_tb.link_state = 1;
-		crc_p3_offset_tb.dtype = 0xB0;
-		crc_p3_offset_tb.payload[0] = 0x16;
-		crc_p3_offset_tb.payload[1] = 0xB1;
-		do_lcm_vdo_lp_write_without_lock(&crc_p3_offset_tb,1);
-
-		/*crc_p3_tb[] = {0xB1, 0xD7, 0x00, 0x00, 0x0F, 0xC9, 0x02, 0x0A, 0x06, 0xC2,
-					0x1D, 0xF1, 0xDC, 0xFC, 0x00, 0xE1, 0xEC, 0xDA, 0x03, 0xFF, 0xFF, 0xFF};*/
-		crc_p3_tb.payload = vmalloc(21 * sizeof(unsigned char));
-		crc_p3_tb.vc = 0;
-		crc_p3_tb.dlen = 21;
-		crc_p3_tb.link_state = 1;
-		crc_p3_tb.dtype = 0xB1;
-		crc_p3_tb.payload[0] = 0xD7;
-		crc_p3_tb.payload[1] = 0x00;
-		crc_p3_tb.payload[2] = 0x00;
-		crc_p3_tb.payload[3] = 0x0F;
-		crc_p3_tb.payload[4] = 0xC9;
-		crc_p3_tb.payload[5] = 0x02;
-		crc_p3_tb.payload[6] = 0x0A;
-		crc_p3_tb.payload[7] = 0x06;
-		crc_p3_tb.payload[8] = 0xC2;
-		crc_p3_tb.payload[9] = 0x1D;
-		crc_p3_tb.payload[10] = 0xF1;
-		crc_p3_tb.payload[11] = 0xDC;
-		crc_p3_tb.payload[12] = 0xFC;
-		crc_p3_tb.payload[13] = 0x00;
-		crc_p3_tb.payload[14] = 0xE1;
-		crc_p3_tb.payload[15] = 0xEC;
-		crc_p3_tb.payload[16] = 0xDA;
-		crc_p3_tb.payload[17] = 0x03;
-		crc_p3_tb.payload[18] = 0xFF;
-		crc_p3_tb.payload[19] = 0xFF;
-		crc_p3_tb.payload[20] = 0xFF;
-		do_lcm_vdo_lp_write_without_lock(&crc_p3_tb,1);
-
-		/*flat_gamma_tb[] = {0xB0, 0x01, 0xB8};*/
-		flat_gamma_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_gamma_tb.vc = 0;
-		flat_gamma_tb.dlen = 2;
-		flat_gamma_tb.link_state = 1;
-		flat_gamma_tb.dtype = 0xB0;
-		flat_gamma_tb.payload[0] = 0x01;
-		flat_gamma_tb.payload[1] = 0xB8;
-		do_lcm_vdo_lp_write_without_lock(&flat_gamma_tb,1);
-
-		/*flat_gamma_value_tb[] = {0xB8, 0x09};*/
-		flat_gamma_value_tb.payload = vmalloc(sizeof(unsigned char));
-		flat_gamma_value_tb.vc = 0;
-		flat_gamma_value_tb.dlen = 1;
-		flat_gamma_value_tb.link_state = 1;
-		flat_gamma_value_tb.dtype = 0xB0;
-		flat_gamma_value_tb.payload[0] = 0x09;
-		do_lcm_vdo_lp_write_without_lock(&flat_gamma_value_tb,1);
-
-		/*level_key_disable_tb[] = {0xF0, 0xA5, 0xA5};*/
-		level_key_disable_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		level_key_disable_tb.vc = 0;
-		level_key_disable_tb.dlen = 2;
-		level_key_disable_tb.link_state = 1;
-		level_key_disable_tb.dtype = 0xF0;
-		level_key_disable_tb.payload[0] = 0xA5;
-		level_key_disable_tb.payload[1] = 0xA5;
-		do_lcm_vdo_lp_write_without_lock(&level_key_disable_tb,1);
-
-		vfree(crc_enable_tb.payload);
-		vfree(level_key_enable_tb.payload);
-		vfree(crc_bypass_tb.payload);
-		vfree(crc_p3_offset_tb.payload);
-		vfree(crc_p3_tb.payload);
-		vfree(flat_gamma_tb.payload);
-		vfree(flat_gamma_value_tb.payload);
-		vfree(level_key_disable_tb.payload);
+		do_lcm_vdo_lp_write_without_lock(crc_p3_cmds, ARRAY_SIZE(crc_p3_cmds));
 		break;
 	case DISPPARAM_SRGB:
-		pr_info("flat mode on begin\n");
-#if 0
-		flat_mode_01.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_01.vc = 0;
-		flat_mode_01.dlen = 2;
-		flat_mode_01.link_state = 1;
-		flat_mode_01.dtype = 0xF0;
-		flat_mode_01.payload[0] = 0x5A;
-		flat_mode_01.payload[1] = 0x5A;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_01,1);
-
-		flat_mode_02.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_02.vc = 0;
-		flat_mode_02.dlen = 2;
-		flat_mode_02.link_state = 1;
-		flat_mode_02.dtype = 0xB0;
-		flat_mode_02.payload[0] = 0x01;
-		flat_mode_02.payload[1] = 0xB8;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_02,1);
-
-		flat_mode_03.payload = vmalloc(sizeof(unsigned char));
-		flat_mode_03.vc = 0;
-		flat_mode_03.dlen = 1;
-		flat_mode_03.link_state = 1;
-		flat_mode_03.dtype = 0xB8;
-		flat_mode_03.payload[0] = 0x29;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_03,1);
-
-		flat_mode_04.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_mode_04.vc = 0;
-		flat_mode_04.dlen = 2;
-		flat_mode_04.link_state = 1;
-		flat_mode_04.dtype = 0xF0;
-		flat_mode_04.payload[0] = 0xA5;
-		flat_mode_04.payload[1] = 0xA5;
-		do_lcm_vdo_lp_write_without_lock(&flat_mode_04,1);
-
-		vfree(flat_mode_01.payload);
-		vfree(flat_mode_02.payload);
-		vfree(flat_mode_03.payload);
-		vfree(flat_mode_04.payload);
-		pr_info("flat mode on end\n");
-#endif
 		pr_info("CRC sRGB\n");
-
-		/*level_key_enable_tb 0xf0 -> 0x5a 0x5a*/
-		level_key_enable_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		level_key_enable_tb.vc = 0;
-		level_key_enable_tb.dlen = 2;
-		level_key_enable_tb.link_state = 1;
-		level_key_enable_tb.dtype = 0xF0;
-		level_key_enable_tb.payload[0] = 0x5A;
-		level_key_enable_tb.payload[1] = 0x5A;
-		do_lcm_vdo_lp_write_without_lock(&level_key_enable_tb,1);
-
-		crc_enable_tb.payload = vmalloc(sizeof(unsigned char));
-		crc_enable_tb.vc = 0;
-		crc_enable_tb.dlen = 1;
-		crc_enable_tb.link_state = 1;
-		crc_enable_tb.dtype = 0x80;
-		crc_enable_tb.payload[0] = 0x90;
-		do_lcm_vdo_lp_write_without_lock(&crc_enable_tb,1);
-
-		/*crc_bypass_tb {0xB1, 0x00};*/
-		crc_bypass_tb.payload = vmalloc(sizeof(unsigned char));
-		crc_bypass_tb.vc = 0;
-		crc_bypass_tb.dlen = 1;
-		crc_bypass_tb.link_state = 1;
-		crc_bypass_tb.dtype = 0xB1;
-		crc_bypass_tb.payload[0] = 0x00;
-		do_lcm_vdo_lp_write_without_lock(&crc_bypass_tb,1);
-
-		/*crc_srgb_offset_tb[] = {0xB0, 0x01, 0xB1};*/
-		crc_srgb_offset_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		crc_srgb_offset_tb.vc = 0;
-		crc_srgb_offset_tb.dlen = 1;
-		crc_srgb_offset_tb.link_state = 1;
-		crc_srgb_offset_tb.dtype = 0xB0;
-		crc_srgb_offset_tb.payload[0] = 0x01;
-		crc_srgb_offset_tb.payload[1] = 0xB1;
-		do_lcm_vdo_lp_write_without_lock(&crc_srgb_offset_tb,1);
-
-		/*crc_srgb_tb[] = {0xB1, 0xA3, 0x00, 0x04, 0x3C, 0xC1, 0x15, 0x08, 0x05, 0xAB,
-					0x4C, 0xE0, 0xCF, 0xC2, 0x06, 0xBD, 0xE5, 0xD3, 0x1D, 0xFF, 0xED, 0xE0};*/
-		crc_srgb_tb.payload = vmalloc(21 * sizeof(unsigned char));
-		crc_srgb_tb.vc = 0;
-		crc_srgb_tb.dlen = 21;
-		crc_srgb_tb.link_state = 1;
-		crc_srgb_tb.dtype = 0xB1;
-		crc_srgb_tb.payload[0] = 0xAD;
-		crc_srgb_tb.payload[1] = 0x0F;
-		crc_srgb_tb.payload[2] = 0x04;
-		crc_srgb_tb.payload[3] = 0x3D;
-		crc_srgb_tb.payload[4] = 0xBD;
-		crc_srgb_tb.payload[5] = 0x14;
-		crc_srgb_tb.payload[6] = 0x05;
-		crc_srgb_tb.payload[7] = 0x08;
-		crc_srgb_tb.payload[8] = 0xA8;
-		crc_srgb_tb.payload[9] = 0x4B;
-		crc_srgb_tb.payload[10] = 0xDA;
-		crc_srgb_tb.payload[11] = 0xD0;
-		crc_srgb_tb.payload[12] = 0xCB;
-		crc_srgb_tb.payload[13] = 0x1D;
-		crc_srgb_tb.payload[14] = 0xCD;
-		crc_srgb_tb.payload[15] = 0xE5;
-		crc_srgb_tb.payload[16] = 0xD7;
-		crc_srgb_tb.payload[17] = 0x1B;
-		crc_srgb_tb.payload[18] = 0xFF;
-		crc_srgb_tb.payload[19] = 0xF4;
-		crc_srgb_tb.payload[20] = 0xE0;
-		do_lcm_vdo_lp_write_without_lock(&crc_srgb_tb,1);
-
-		/*flat_gamma_tb[] = {0xB0, 0x01, 0xB8};*/
-		flat_gamma_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		flat_gamma_tb.vc = 0;
-		flat_gamma_tb.dlen = 2;
-		flat_gamma_tb.link_state = 1;
-		flat_gamma_tb.dtype = 0xB0;
-		flat_gamma_tb.payload[0] = 0x01;
-		flat_gamma_tb.payload[1] = 0xB8;
-		do_lcm_vdo_lp_write_without_lock(&flat_gamma_tb,1);
-
-		/*flat_gamma_value_tb[] = {0xB8, 0x09};*/
-		flat_gamma_value_tb.payload = vmalloc(sizeof(unsigned char));
-		flat_gamma_value_tb.vc = 0;
-		flat_gamma_value_tb.dlen = 1;
-		flat_gamma_value_tb.link_state = 1;
-		flat_gamma_value_tb.dtype = 0xB8;
-		flat_gamma_value_tb.payload[0] = 0x09;
-		do_lcm_vdo_lp_write_without_lock(&flat_gamma_value_tb,1);
-
-		/*level_key_disable_tb[] = {0xF0, 0xA5, 0xA5};*/
-		level_key_disable_tb.payload = vmalloc(2 * sizeof(unsigned char));
-		level_key_disable_tb.vc = 0;
-		level_key_disable_tb.dlen = 2;
-		level_key_disable_tb.link_state = 1;
-		level_key_disable_tb.dtype = 0xF0;
-		level_key_disable_tb.payload[0] = 0xA5;
-		level_key_disable_tb.payload[1] = 0xA5;
-		do_lcm_vdo_lp_write_without_lock(&level_key_disable_tb,1);
-
-		vfree(crc_srgb_tb.payload);
-		vfree(level_key_enable_tb.payload);
-		vfree(crc_bypass_tb.payload);
-		vfree(crc_srgb_offset_tb.payload);
-		vfree(crc_enable_tb.payload);
-		vfree(flat_gamma_tb.payload);
-		vfree(flat_gamma_value_tb.payload);
-		vfree(level_key_disable_tb.payload);
+		do_lcm_vdo_lp_write_without_lock(crc_srgb_cmds, ARRAY_SIZE(crc_srgb_cmds));
 		break;
 	case DISPPARAM_DOZE_BRIGHTNESS_HBM:
 		pr_info("DISPPARAM_DOZE_BRIGHTNESS_HBM\n");
