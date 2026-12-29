@@ -351,25 +351,18 @@ static int sdcardfs_fasync(int fd, struct file *file, int flag)
 }
 
 /*
- * Sdcardfs cannot use generic_file_llseek as ->llseek, because it would
- * only set the offset of the upper file.  So we have to implement our
- * own method to set both the upper and lower file offsets
- * consistently.
+ * A directory offset is a cookie of the lower filesystem. On ext4 it is a
+ * 64-bit hash above s_maxbytes, so only the lower ->llseek can check it.
  */
-static loff_t sdcardfs_file_llseek(struct file *file, loff_t offset, int whence)
+static loff_t sdcardfs_dir_llseek(struct file *file, loff_t offset, int whence)
 {
-	int err;
-	struct file *lower_file;
+	struct file *lower_file = sdcardfs_lower_file(file);
+	loff_t ret;
 
-	err = generic_file_llseek(file, offset, whence);
-	if (err < 0)
-		goto out;
-
-	lower_file = sdcardfs_lower_file(file);
-	err = generic_file_llseek(lower_file, offset, whence);
-
-out:
-	return err;
+	lower_file->f_pos = file->f_pos;
+	ret = vfs_llseek(lower_file, offset, whence);
+	file->f_pos = lower_file->f_pos;
+	return ret;
 }
 
 /*
@@ -452,7 +445,7 @@ const struct file_operations sdcardfs_main_fops = {
 
 /* trimmed directory options */
 const struct file_operations sdcardfs_dir_fops = {
-	.llseek		= sdcardfs_file_llseek,
+	.llseek		= sdcardfs_dir_llseek,
 	.read		= generic_read_dir,
 	.iterate	= sdcardfs_readdir,
 	.unlocked_ioctl	= sdcardfs_unlocked_ioctl,
